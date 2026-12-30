@@ -8,7 +8,7 @@ import { BarPair, Legend, MonthChart } from '../components/Compare';
 import { LinkCard } from '../components/LinkCard';
 import { PartnerCard } from '../components/PartnerCard';
 import { SyncStatus } from '../components/SyncStatus';
-import { filterBooks, formatNumber, formatPercent, formatRating, progressPercent, SECTION_NAME, STATUSES } from '../domain/books';
+import { belongsTo, filterBooks, formatNumber, formatPercent, formatRating, progressPercent, SECTION_NAME, STATUSES } from '../domain/books';
 import { byMonth, distinctOwned, personStats, readByBoth, topGenres } from '../domain/compare';
 import type { Book, Status } from '../domain/types';
 import { useLibrary } from '../state/Library';
@@ -69,13 +69,13 @@ function PartnerLibrary({ header, top }: { header: React.JSX.Element; top: numbe
       style={styles.screen}
       data={shown}
       keyExtractor={(b) => b.id}
-      renderItem={({ item }) => <PartnerCard book={item} />}
+      renderItem={({ item }) => <PartnerCard book={item} inventory={status === 'inventario'} />}
       ListHeaderComponent={
         <View style={styles.header}>
           {header}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {STATUSES.map((s) => {
-              const count = partnerBooks.filter((b) => b.status === s).length;
+              const count = partnerBooks.filter((b) => belongsTo(b, s)).length;
               return <Chip key={s} label={`${THEIR_SECTION[s]} (${count})`} selected={s === status} onPress={() => setStatus(s)} />;
             })}
           </ScrollView>

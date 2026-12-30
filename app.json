@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mi Biblioteca",
     "slug": "mi-biblioteca",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "cl.felipe.mibiblioteca",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#F8C8DC",
         "foregroundImage": "./assets/android-icon-foreground.png",

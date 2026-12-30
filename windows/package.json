@@ -1,7 +1,7 @@
 {
   "name": "mi-biblioteca-windows",
   "productName": "Mi Biblioteca",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Registro personal de libros y lecturas",
   "author": "Felipe Ibarra Retamal",
   "private": true,

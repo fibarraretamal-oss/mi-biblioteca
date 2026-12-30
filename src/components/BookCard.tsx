@@ -9,6 +9,7 @@ import { colors, radius, type } from '../theme';
 import { Button } from './Button';
 import { Cover } from './Cover';
 import { PageUpdater } from './PageUpdater';
+import { StateTag } from './StateTag';
 import { Stars } from './Stars';
 
 /** Espacios fijos para que la fecha y la hora no se separen en dos líneas. */
@@ -29,7 +30,7 @@ function CardDates({ book }: { book: Book }) {
   return <Text style={type.stamp}>Añadido a {SECTION_NAME[book.status]}: {stamp(book.movedAt)}</Text>;
 }
 
-export const BookCard = memo(function BookCard({ book }: { book: Book }) {
+export const BookCard = memo(function BookCard({ book, inventory }: { book: Book; inventory: boolean }) {
   const navigation = useNavigation();
   const { move } = useLibrary();
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
       await move(book, to);
     } catch {
       Alert.alert('No se movió el libro', 'Inténtalo otra vez.');
+    } finally {
       setBusy(false);
     }
   };
@@ -61,12 +63,13 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
           <Text style={type.cardTitle} numberOfLines={3}>{book.title}</Text>
           <Text style={type.body} numberOfLines={2}>{book.author}</Text>
           <Text style={type.small}>{[book.genre, `${formatNumber(book.totalPages)} páginas`].filter(Boolean).join(' · ')}</Text>
+          {inventory && <StateTag book={book} />}
           {book.status === 'leido' && book.rating !== null && <Stars value={book.rating} />}
           <CardDates book={book} />
         </View>
       </Pressable>
 
-      {book.status === 'leyendo' && <PageUpdater book={book} />}
+      {book.status === 'leyendo' && !inventory && <PageUpdater book={book} />}
 
       {(book.status === 'inventario' || book.status === 'deseado') && (
         <View style={styles.actions}>
@@ -83,7 +86,7 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
         </View>
       )}
 
-      {book.status === 'leido' && (
+      {book.status === 'leido' && !inventory && (
         <>
           {book.review !== '' && <Text style={type.body} numberOfLines={3}>{book.review}</Text>}
           <Button

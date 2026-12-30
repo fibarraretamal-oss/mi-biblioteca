@@ -84,9 +84,13 @@ test('editar el total de un libro leído lo mantiene al 100 %', () => {
 test('resumen y búsqueda sin tildes', () => {
   const books = [make().book, make('deseado').book, { ...make('leyendo').book, currentPage: 40 }, make('leido').book];
   assert.deepEqual(B.summarize(books), { owned: 3, read: 1, pages: 340 });
-  assert.equal(B.filterBooks(books, 'inventario', 'cortazar rayu', null).length, 1);
-  assert.equal(B.filterBooks(books, 'inventario', 'novela', 'NOVELA').length, 1);
+  assert.equal(B.filterBooks(books, 'inventario', 'cortazar rayu', null).length, 3);
+  assert.equal(B.filterBooks(books, 'inventario', 'novela', 'NOVELA').length, 3);
   assert.equal(B.filterBooks(books, 'inventario', 'borges', null).length, 0);
+  assert.equal(B.filterBooks(books, 'inventario', '', null).length, B.summarize(books).owned);
+  assert.equal(B.filterBooks(books, 'leyendo', '', null).length, 1);
+  assert.deepEqual(books.map(B.stateLabel), ['Sin empezar', 'Sin empezar', 'Leyendo · 13,3 %', 'Leído']);
+  assert.equal(B.stateLabel(B.moveBook(books[2], 'inventario', T).book), 'En pausa · 13,3 %');
   assert.equal(B.formatNumber(1234567), '1.234.567');
 });
 

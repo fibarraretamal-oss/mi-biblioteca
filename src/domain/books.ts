@@ -228,10 +228,23 @@ export function normalize(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+/** Mis libros es el inventario: incluye también los que se están leyendo y los leídos. */
+export function belongsTo(book: Book, section: Status): boolean {
+  return section === 'inventario' ? book.status !== 'deseado' : book.status === section;
+}
+
+/** Etiqueta que muestra en qué va cada libro del inventario. */
+export function stateLabel(book: Book): string {
+  if (book.status === 'leido') return 'Leído';
+  if (book.status === 'leyendo') return `Leyendo · ${formatPercent(book.currentPage, book.totalPages)}`;
+  const paused = book.startedAt !== null && book.currentPage > 0 && book.currentPage < book.totalPages;
+  return paused ? `En pausa · ${formatPercent(book.currentPage, book.totalPages)}` : 'Sin empezar';
+}
+
 export function filterBooks(books: Book[], status: Status, query: string, genre: string | null): Book[] {
   const words = normalize(query).split(/\s+/).filter(Boolean);
   return books
-    .filter((b) => b.status === status)
+    .filter((b) => belongsTo(b, status))
     .filter((b) => genre === null || normalize(b.genre) === normalize(genre))
     .filter((b) => {
       const text = normalize(`${b.title} ${b.author} ${b.genre}`);

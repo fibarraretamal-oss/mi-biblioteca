@@ -127,7 +127,7 @@ export function DetailScreen({ route, navigation }: NativeStackScreenProps<RootS
           <Text style={styles.heading} accessibilityRole="header">Mover a otra sección</Text>
           <View style={styles.moves}>
             {STATUSES.filter((s) => s !== book.status).map((s) => (
-              <Button key={s} label={SECTION_NAME[s]} kind="secondary" disabled={busy} onPress={() => moveTo(s)} style={styles.moveButton} />
+              <Button key={s} label={s === 'inventario' ? 'Mis libros, sin empezar' : SECTION_NAME[s]} kind="secondary" disabled={busy} onPress={() => moveTo(s)} style={styles.moveButton} />
             ))}
           </View>
         </View>

@@ -7,7 +7,7 @@ Target amd64-unicode
 
 !define NOMBRE "Mi Biblioteca"
 !define EXE "Mi Biblioteca.exe"
-!define VERSION "1.1.0"
+!define VERSION "1.1.1"
 !define CLAVE "Software\Microsoft\Windows\CurrentVersion\Uninstall\MiBiblioteca"
 
 Name "${NOMBRE}"

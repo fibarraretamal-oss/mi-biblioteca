@@ -124,6 +124,7 @@ tests/domain.test.ts         Pruebas de las reglas
 ## Reglas que conviene conocer
 
 - **En inventario** cuenta los libros de Mis libros, Leyendo y Leídos. Solo quedan fuera los de Libros que quiero.
+- **Mis libros** muestra todo el inventario, con una etiqueta que dice en qué va cada libro.
 - **Páginas leídas** suma los libros terminados y el avance de los que estás leyendo.
 - Si devuelves a Mis libros un libro a medio leer, conserva la página y la fecha de inicio.
 - Si vuelves a leer un libro terminado, parte de la página 0 con una fecha de inicio nueva.

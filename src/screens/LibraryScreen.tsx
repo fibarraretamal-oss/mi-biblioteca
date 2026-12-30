@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookCard } from '../components/BookCard';
 import { IconButton } from '../components/Button';
 import { Chip } from '../components/Chip';
-import { filterBooks, formatNumber, genresOf, normalize, SECTION_NAME, summarize } from '../domain/books';
+import { belongsTo, filterBooks, formatNumber, genresOf, normalize, SECTION_NAME, summarize } from '../domain/books';
 import type { Status } from '../domain/types';
 import { useLibrary } from '../state/Library';
 import { colors, fonts, radius, TOUCH, type, WIDE } from '../theme';
@@ -27,7 +27,7 @@ export function LibraryScreen({ status }: { status: Status }) {
   const [query, setQuery] = useState('');
   const [genre, setGenre] = useState<string | null>(null);
 
-  const inSection = useMemo(() => books.filter((b) => b.status === status), [books, status]);
+  const inSection = useMemo(() => books.filter((b) => belongsTo(b, status)), [books, status]);
   const genres = useMemo(() => genresOf(inSection), [inSection]);
   // Si el último libro del género elegido salió de la sección, el filtro deja de aplicarse.
   const activeGenre = genre !== null && genres.some((g) => normalize(g) === normalize(genre)) ? genre : null;
@@ -82,7 +82,7 @@ export function LibraryScreen({ status }: { status: Status }) {
         columnWrapperStyle={columns > 1 ? styles.cardRow : undefined}
         data={shown}
         keyExtractor={(b) => b.id}
-        renderItem={({ item }) => <View style={{ width: `${100 / columns}%` }}><BookCard book={item} /></View>}
+        renderItem={({ item }) => <View style={{ width: `${100 / columns}%` }}><BookCard book={item} inventory={status === 'inventario'} /></View>}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <View style={styles.empty}>
