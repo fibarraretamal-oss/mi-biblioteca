@@ -1,0 +1,40 @@
+{
+  "name": "mi-biblioteca-windows",
+  "productName": "Mi Biblioteca",
+  "version": "1.1.0",
+  "description": "Registro personal de libros y lecturas",
+  "author": "Felipe Ibarra Retamal",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "app": "cd .. && npx expo export --platform web --output-dir windows/app",
+    "start": "npm run app && electron .",
+    "instalador": "npm run app && electron-builder --win dir --x64 && makensis -INPUTCHARSET UTF8 instalador.nsi"
+  },
+  "build": {
+    "appId": "cl.felipe.mibiblioteca",
+    "productName": "Mi Biblioteca",
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "app/**/*"
+    ],
+    "directories": {
+      "output": "salida",
+      "buildResources": "."
+    },
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
+    "win": {
+      "icon": "icon.ico"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

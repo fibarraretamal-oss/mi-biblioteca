@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mi Biblioteca</title>
+    <style>
+      html, body { height: 100%; margin: 0; background: #FEF9E7; }
+      body { overflow: hidden; }
+      #root { display: flex; height: 100%; flex: 1; }
+      input, textarea { outline: none; }
+      input:focus, textarea:focus { box-shadow: 0 0 0 2px #0066FF; }
+      [role='button']:focus-visible, [role='tab']:focus-visible, button:focus-visible { outline: 3px solid #0066FF; outline-offset: 2px; }
+      dialog::backdrop { background: rgba(26, 26, 26, 0.5); }
+      * { scrollbar-width: thin; scrollbar-color: #CBBE97 transparent; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

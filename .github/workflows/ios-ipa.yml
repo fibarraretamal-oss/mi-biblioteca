@@ -1,0 +1,35 @@
+name: IPA de iPhone (sin firmar)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: ios
+      - name: Compilar sin firma
+        working-directory: ios
+        run: |
+          xcodebuild -workspace MiBiblioteca.xcworkspace -scheme MiBiblioteca \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Empaquetar
+        run: |
+          mkdir -p salida/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/MiBiblioteca.app salida/Payload/
+          cd salida && zip -qry MiBiblioteca-sin-firmar.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiBiblioteca-ipa-sin-firmar
+          path: salida/MiBiblioteca-sin-firmar.ipa

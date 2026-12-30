@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Mi Biblioteca",
+    "slug": "mi-biblioteca",
+    "version": "1.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FEF9E7",
+    "platforms": ["android", "ios", "web"],
+    "ios": {
+      "bundleIdentifier": "cl.felipe.mibiblioteca",
+      "supportsTablet": true,
+      "config": { "usesNonExemptEncryption": false },
+      "infoPlist": { "CFBundleDevelopmentRegion": "es" }
+    },
+    "android": {
+      "package": "cl.felipe.mibiblioteca",
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "backgroundColor": "#F8C8DC",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": { "output": "single" },
+    "plugins": [
+      "expo-sqlite",
+      "expo-font",
+      "expo-sharing",
+      "expo-status-bar",
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 220, "backgroundColor": "#FEF9E7" }],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mi Biblioteca usa tus fotos para poner la portada de tus libros.",
+          "cameraPermission": "Mi Biblioteca usa la cámara para fotografiar la portada de tus libros.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
