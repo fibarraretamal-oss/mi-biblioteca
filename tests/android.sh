@@ -4,6 +4,8 @@ apk=android/app/build/outputs/apk/release/app-release.apk
 images='android-34;google_apis android-35;google_apis android-34;default android-33;google_apis android-31;default'
 sdk=$ANDROID_HOME
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 : > informe.txt
 
 run() { # nombre, comando...
@@ -29,6 +31,7 @@ create_avd() { echo no | avdmanager create avd --force -n prueba -k "$(cat image
 wait_boot() {
   for _ in $(seq 150); do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
+    pgrep -f 'avd prueba' > /dev/null || break
     sleep 2
   done
   tail -20 emulador.txt; return 1
@@ -40,7 +43,7 @@ if [ "$1" = imagen ]; then
   exit 0
 fi
 run "Crear emulador" create_avd
-config=$(find "$HOME/.android/avd" "$HOME/.config/.android/avd" -name config.ini 2>/dev/null | head -1)
+config="$ANDROID_AVD_HOME/prueba.avd/config.ini"
 printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.keyboard=no\nhw.ramSize=3072\ndisk.dataPartition.size=4G\n' >> "$config"
 nohup emulator -avd prueba -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulador.txt 2>&1 &
 run "Iniciar emulador" wait_boot
