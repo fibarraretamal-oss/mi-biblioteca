@@ -80,7 +80,8 @@ const styles = StyleSheet.create({
   pair: { gap: 2 },
   barRow: { flexDirection: 'row' },
   barSpace: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  value: { marginLeft: 6, fontSize: 14, lineHeight: 19, fontWeight: '700', color: colors.text },
+  // Ancho fijo: así el largo de las barras es proporcional aunque los números tengan distinto largo.
+  value: { width: 62, paddingLeft: 6, fontSize: 14, lineHeight: 19, fontWeight: '700', color: colors.text },
   plot: { flexDirection: 'row', alignItems: 'flex-end', height: PLOT + 22, borderBottomWidth: 1, borderBottomColor: colors.border },
   month: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: 2 },
   // La etiqueta puede ser más ancha que la columna sin moverla.

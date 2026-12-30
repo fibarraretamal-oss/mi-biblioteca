@@ -13,7 +13,8 @@ export type BookRow = {
 };
 export type MovementRow = { id: string; book_id: string; from_status: Movement['from']; to_status: Movement['to']; at: number };
 
-let db: Sqlite | null = null;
+/** Se abre una sola vez, aunque varias partes de la app la pidan al mismo tiempo. */
+let opening: Promise<Sqlite> | null = null;
 
 /** Las escrituras se hacen de a una para que dos toques seguidos no mezclen transacciones. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -30,8 +31,15 @@ function write<T>(task: (d: Sqlite) => Promise<T>): Promise<T> {
   return run;
 }
 
-async function open(): Promise<Sqlite> {
-  if (db) return db;
+function open(): Promise<Sqlite> {
+  opening ??= prepare().catch((e: unknown) => {
+    opening = null; // Permite reintentar.
+    throw e;
+  });
+  return opening;
+}
+
+async function prepare(): Promise<Sqlite> {
   const d = await openSqlite(DB_NAME);
   await d.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   const version = (await d.getFirstAsync<{ user_version: number }>('PRAGMA user_version'))?.user_version ?? 0;
@@ -88,7 +96,6 @@ async function open(): Promise<Sqlite> {
       `);
     });
   }
-  db = d;
   return d;
 }
 

@@ -1,6 +1,21 @@
 # Mi Biblioteca
 
-App para Android, iOS y Windows que registra tus libros, tu avance de lectura y tus reseñas. Funciona sin internet y guarda todo en tu equipo. Está hecha con React Native, Expo SDK 58 y TypeScript.
+App para Android, iOS y Windows que registra tus libros, tu avance de lectura y tus reseñas. Funciona sin internet y guarda todo en tu equipo. Si entras con una cuenta, sincroniza los libros entre tus equipos y los compara con los de otra persona. Está hecha con React Native, Expo SDK 58 y TypeScript.
+
+## Cuentas y sincronización
+
+Los datos compartidos viven en un proyecto de Supabase. Para prepararlo:
+
+1. Ejecuta `supabase/esquema.sql` completo en **SQL Editor**. Se puede repetir sin perder datos.
+2. En **Authentication > Sign In / Providers > Email**, deja apagado **Confirm email**.
+3. Cuando existan las dos cuentas, apaga **Allow new users to sign up**.
+
+La dirección y la clave publicable están en `src/sync/client.ts`, y la dirección se repite en `windows/main.js`. La clave es pública por diseño. Quién ve qué lo deciden las reglas de `esquema.sql`.
+
+- Cada cambio se guarda primero en el equipo y se sube al recuperar la conexión.
+- Sincroniza al abrir la app, después de cada cambio y cada minuto mientras está abierta.
+- Si un libro cambió en dos equipos, queda la versión más reciente completa.
+- Cada cuenta se vincula con una sola más. El vínculo permite ver, no modificar.
 
 ## Compilar e instalar
 
@@ -90,16 +105,19 @@ src/
     types.ts                 Libro y movimiento
     books.ts                 Estados, progreso, fechas, validación, búsqueda
     crop.ts                  Cálculo del recorte 2:3
+    compare.ts               Estadísticas entre las dos personas
     backup.ts                Formato y validación del .zip
   data/
     database.ts              SQLite
     covers.ts                Cámara, galería, recorte y archivos de portada
     backupFiles.ts           Guardar, compartir y abrir respaldos
+  sync/                      Cuenta, cola de cambios y sincronización con Supabase
   state/Library.tsx          Estado compartido y operaciones
   components/                Tarjeta, estrellas, progreso, encuadre, barra inferior
   screens/                   Biblioteca, detalle, formulario, reseña, ajustes
   platform/                  Avisos y funciones propias de cada sistema
 windows/                     Ventana, datos e instalador de Windows
+supabase/esquema.sql         Tablas, permisos y vínculo entre cuentas
 tests/domain.test.ts         Pruebas de las reglas
 ```
 
