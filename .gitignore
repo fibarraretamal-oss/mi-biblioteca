@@ -43,3 +43,6 @@ yarn-error.*
 # Windows
 windows/app/
 windows/salida/
+
+informe.txt
+instalar.txt
