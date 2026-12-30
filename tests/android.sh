@@ -1,7 +1,7 @@
 #!/bin/bash
 # Crea un emulador, instala el APK y corre el recorrido. El resultado queda en informe.txt.
 apk=android/app/build/outputs/apk/release/app-release.apk
-image='system-images;android-34;google_apis;x86_64'
+images='android-34;google_apis android-35;google_apis android-34;default android-33;google_apis android-31;default'
 sdk=$ANDROID_HOME
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PATH"
 : > informe.txt
@@ -14,8 +14,18 @@ run() { # nombre, comando...
   fi
 }
 
-install_image() { yes | sdkmanager --install "$image" emulator platform-tools; }
-create_avd() { echo no | avdmanager create avd --force -n prueba -k "$image"; }
+# La descarga a veces falla: se prueban varias versiones de Android.
+install_image() {
+  yes | sdkmanager --install emulator platform-tools
+  for option in $images; do
+    if yes | sdkmanager --install "system-images;$option;x86_64" && [ -d "$sdk/system-images/${option//;//}/x86_64" ]; then
+      echo "system-images;$option;x86_64" > imagen.txt
+      return 0
+    fi
+  done
+  return 1
+}
+create_avd() { echo no | avdmanager create avd --force -n prueba -k "$(cat imagen.txt)"; }
 wait_boot() {
   for _ in $(seq 150); do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
@@ -24,7 +34,11 @@ wait_boot() {
   tail -20 emulador.txt; return 1
 }
 
-run "Imagen del emulador" install_image
+if [ "$1" = imagen ]; then
+  run "Imagen del emulador" install_image
+  echo "::notice::Emulador: $(cat imagen.txt)"
+  exit 0
+fi
 run "Crear emulador" create_avd
 config=$(find "$HOME/.android/avd" "$HOME/.config/.android/avd" -name config.ini 2>/dev/null | head -1)
 printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=420\nhw.keyboard=no\nhw.ramSize=3072\ndisk.dataPartition.size=4G\n' >> "$config"
