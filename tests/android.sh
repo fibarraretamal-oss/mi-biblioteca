@@ -9,7 +9,7 @@ export PATH="$sdk/cmdline-tools/latest/bin:$sdk/emulator:$sdk/platform-tools:$PA
 run() { # nombre, comando...
   local name=$1; shift
   if ! "$@" > paso.txt 2>&1; then
-    echo "::error::$name: $(tail -c 1500 paso.txt | tr '\n' ' ')" | tee -a informe.txt
+    echo "::error::$name: $(tr '\r' '\n' < paso.txt | grep -v '% ' | tail -c 1200 | tr '\n' ' ') | $(df -h / | tail -1)" | tee -a informe.txt
     exit 1
   fi
 }
