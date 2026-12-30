@@ -37,7 +37,8 @@ def wait(text, exact=True, seconds=40):
             return node
         time.sleep(1)
     seen = [n.get('text') or n.get('content-desc') for n in nodes()]
-    raise SystemExit(f'::error::No apareció "{text}". En pantalla: {[s for s in seen if s][:40]}')
+    print(f'::error::No apareció "{text}". En pantalla: {[s for s in seen if s][:40]}', flush=True)
+    raise SystemExit(1)
 
 
 def tap(text, exact=True):
@@ -63,6 +64,7 @@ def step(name):
 
 
 def main():
+    print(f"::notice::Instalada: {adb('shell', 'pm', 'path', APP).strip()}", flush=True)
     adb('logcat', '-c')
     adb('shell', 'monkey', '-p', APP, '-c', 'android.intent.category.LAUNCHER', '1')
     wait('Todavía no hay libros aquí', seconds=90)
@@ -108,8 +110,11 @@ def main():
 
 try:
     main()
+except Exception as error:
+    print(f'::error::{type(error).__name__}: {error}', flush=True)
+    raise
 finally:
-    crash = [line for line in adb('logcat', '-d').splitlines() if 'FATAL EXCEPTION' in line or 'ReactNativeJS' in line and ' E ' in line]
+    crash = [line for line in adb('logcat', '-d').splitlines() if 'FATAL EXCEPTION' in line or 'ReactNativeJS' in line and ' E ' in line or 'AndroidRuntime' in line]
     for line in crash[:8]:
         print(f'::error::{line[:300]}')
 if crash:
