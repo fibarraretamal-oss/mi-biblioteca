@@ -7,7 +7,7 @@
   "private": true,
   "main": "main.js",
   "scripts": {
-    "app": "cd .. && npx expo export --platform web --output-dir windows/app",
+    "app": "cd .. && npx expo export --clear --platform web --output-dir windows/app",
     "start": "npm run app && electron .",
     "instalador": "npm run app && electron-builder --win dir --x64 && makensis -INPUTCHARSET UTF8 instalador.nsi"
   },
