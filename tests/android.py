@@ -114,7 +114,7 @@ except Exception as error:
     print(f'::error::{type(error).__name__}: {error}', flush=True)
     raise
 finally:
-    crash = [line for line in adb('logcat', '-d').splitlines() if 'FATAL EXCEPTION' in line or 'ReactNativeJS' in line and ' E ' in line or 'AndroidRuntime' in line]
+    crash = [line for line in adb('logcat', '-d').splitlines() if 'FATAL EXCEPTION' in line or 'ReactNativeJS' in line and ' E ' in line or ' E AndroidRuntime' in line]
     for line in crash[:8]:
         print(f'::error::{line[:300]}')
 if crash:
