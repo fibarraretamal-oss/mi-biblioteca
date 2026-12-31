@@ -15,8 +15,10 @@ import { Button } from './src/components/Button';
 import { TabBar } from './src/components/TabBar';
 import type { RootStack } from './src/navigation';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { CountsScreen } from './src/screens/CountsScreen';
 import { DetailScreen } from './src/screens/DetailScreen';
 import { FormScreen } from './src/screens/FormScreen';
+import { GoalScreen } from './src/screens/GoalScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { ReviewScreen } from './src/screens/ReviewScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -79,6 +81,8 @@ function Root() {
         <Stack.Screen name="Detail" component={DetailScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Account" component={AccountScreen} />
+        <Stack.Screen name="Counts" component={CountsScreen} />
+        <Stack.Screen name="Goal" component={GoalScreen} options={{ presentation: 'transparentModal', animation: 'fade' }} />
         <Stack.Screen name="Form" component={FormScreen} options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="Review" component={ReviewScreen} options={{ presentation: 'transparentModal', animation: 'fade' }} />
       </Stack.Navigator>

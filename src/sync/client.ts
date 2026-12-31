@@ -41,6 +41,8 @@ export const supabase = createClient(URL, KEY, {
   global: { fetch: fetchWithTimeout },
 });
 
+const OLD_DATABASE = 'Falta ejecutar en Supabase el script de la base de datos de esta versión.';
+
 /** Mensaje para el usuario a partir de un error de Supabase o de la red. */
 export function explain(error: unknown): string {
   const e = (error ?? {}) as { code?: string; name?: string; message?: string; status?: number };
@@ -53,8 +55,9 @@ export function explain(error: unknown): string {
     email_address_invalid: 'Ese correo no es válido.',
     email_not_confirmed: 'Falta desactivar "Confirm email" en Supabase.',
     over_request_rate_limit: 'Demasiados intentos. Espera unos minutos.',
-    PGRST202: 'Falta ejecutar el script de la base de datos en Supabase.',
-    PGRST205: 'Falta ejecutar el script de la base de datos en Supabase.',
+    PGRST202: OLD_DATABASE,
+    PGRST204: OLD_DATABASE,
+    PGRST205: OLD_DATABASE,
   };
   if (e.code && byCode[e.code]) return byCode[e.code];
   if (e.code === 'P0001' && e.message) return e.message;

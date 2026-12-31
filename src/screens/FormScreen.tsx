@@ -13,14 +13,15 @@ import { Field } from '../components/Field';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { cropCover, pickImage } from '../data/covers';
 import type { PickedImage } from '../data/covers';
-import { DEFAULT_GENRES, formatDateTime, genresOf, normalize, parseInteger, resolveDate, SECTION_NAME, STATUSES, validateForm } from '../domain/books';
+import { DEFAULT_GENRES, formatDateTime, genresOf, joinGenres, MAX_GENRES, normalize, parseInteger, resolveDate, SECTION_NAME, splitGenres, STATUSES, validateForm } from '../domain/books';
 import type { FormErrors, FormValues } from '../domain/books';
 import { CENTERED } from '../domain/crop';
 import type { Framing } from '../domain/crop';
-import type { Status } from '../domain/types';
+import type { Ownership, Status } from '../domain/types';
 import type { RootStack } from '../navigation';
 import { useBook, useLibrary } from '../state/Library';
 import type { CoverChange } from '../state/Library';
+import { useSync } from '../sync/Sync';
 import { colors, column, type } from '../theme';
 
 const dateText = (ms: number | null | undefined) => (ms ? formatDateTime(ms) : '');
@@ -35,13 +36,15 @@ export function FormScreen({ route, navigation }: NativeStackScreenProps<RootSta
   const [initial] = useState<FormValues>(() => ({
     title: book?.title ?? '',
     author: book?.author ?? '',
-    genre: book?.genre ?? '',
+    genre: splitGenres(book?.genre ?? '').join('\n'), // Un género por línea.
     publisher: book?.publisher ?? '',
     totalPages: book ? String(book.totalPages) : '',
     startedAt: dateText(book?.startedAt),
     finishedAt: dateText(book?.finishedAt),
   }));
   const [values, setValues] = useState(initial);
+  const { partner } = useSync();
+  const [ownership, setOwnership] = useState<Ownership>(book?.ownership ?? 'propio');
   const [errors, setErrors] = useState<FormErrors>({});
   const [cover, setCover] = useState<CoverChange>({ type: 'keep' });
   const [picked, setPicked] = useState<{ image: PickedImage; framing: Framing } | null>(null);
@@ -49,7 +52,7 @@ export function FormScreen({ route, navigation }: NativeStackScreenProps<RootSta
   const [busy, setBusy] = useState<'photo' | 'saving' | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const dirty = cover.type !== 'keep' || (Object.keys(initial) as (keyof FormValues)[]).some((k) => values[k] !== initial[k]);
+  const dirty = cover.type !== 'keep' || ownership !== (book?.ownership ?? 'propio') || (Object.keys(initial) as (keyof FormValues)[]).some((k) => values[k] !== initial[k]);
 
   usePreventRemove(dirty && !saved, ({ data }) => {
     Alert.alert('¿Salir sin guardar?', 'Se perderán los cambios que hiciste.', [
@@ -71,6 +74,27 @@ export function FormScreen({ route, navigation }: NativeStackScreenProps<RootSta
     setValues((v) => ({ ...v, [key]: text }));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
+
+  // Siempre hay una casilla vacía después de la última escrita, hasta llegar al máximo.
+  const typed = values.genre.split('\n');
+  const slots = [...typed, ''].slice(0, Math.min(MAX_GENRES, typed.reduce((last, g, i) => (g.trim() ? i : last), -1) + 2));
+  const setSlot = (index: number, text: string) => set('genre')(slots.map((g, i) => (i === index ? text.replace(/\n/g, ' ') : g)).join('\n'));
+  const chosen = new Set(slots.map(normalize));
+  const toggleGenre = (genre: string) => {
+    if (chosen.has(normalize(genre))) {
+      set('genre')(slots.filter((g) => normalize(g) !== normalize(genre)).join('\n'));
+      return;
+    }
+    const empty = slots.findIndex((g) => !g.trim());
+    if (empty >= 0) setSlot(empty, genre);
+  };
+
+  // Un libro que no es mío solo tiene sentido si lo leí o lo estoy leyendo.
+  const canBeForeign = status === 'leyendo' || status === 'leido';
+  const owners: [Ownership, string][] = [['propio', 'Es mío']];
+  if (canBeForeign) owners.push(['ajeno', 'No es mío']);
+  if (partner || ownership === 'compartido') owners.push(['compartido', partner ? `Mío y de ${partner.name}` : 'De ambos']);
+  const owner = owners.some(([key]) => key === ownership) ? ownership : 'propio';
 
   const applyCrop = async (image: PickedImage, framing: Framing) => {
     setBusy('photo');
@@ -110,7 +134,8 @@ export function FormScreen({ route, navigation }: NativeStackScreenProps<RootSta
     const fields = {
       title: values.title.trim(),
       author: values.author.trim(),
-      genre: values.genre.trim(),
+      genre: joinGenres(slots),
+      ownership: owner,
       publisher: values.publisher.trim(),
       totalPages: parseInteger(values.totalPages)!,
     };
@@ -182,16 +207,28 @@ export function FormScreen({ route, navigation }: NativeStackScreenProps<RootSta
         />
 
         <View style={styles.group}>
-          <Field label="Género" value={values.genre} onChangeText={set('genre')} help="Escribe el tuyo o elige uno. Los que agregues quedan en la lista." maxLength={60} />
+          {slots.map((genre, i) => (
+            <Field
+              key={i} label={`Género ${i + 1}`} value={genre} onChangeText={(text) => setSlot(i, text)} maxLength={60}
+              help={i === slots.length - 1 ? `Opcional, hasta ${MAX_GENRES}. Escribe el tuyo o elige de la lista.` : undefined}
+            />
+          ))}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.genreScroll} contentContainerStyle={styles.genreRow}>
-            {genres.map((g) => {
-              const selected = normalize(g) === normalize(values.genre);
-              return <Chip key={g} label={g} selected={selected} onPress={() => set('genre')(selected ? '' : g)} />;
-            })}
+            {genres.map((g) => <Chip key={g} label={g} selected={chosen.has(normalize(g))} onPress={() => toggleGenre(g)} />)}
           </ScrollView>
         </View>
 
         <Field label="Editorial" value={values.publisher} onChangeText={set('publisher')} autoCapitalize="words" maxLength={200} />
+
+        {status !== 'deseado' && owners.length > 1 && (
+          <View style={styles.group}>
+            <Text style={type.label}>¿De quién es?</Text>
+            <View style={styles.chips}>
+              {owners.map(([key, label]) => <Chip key={key} label={label} selected={key === owner} onPress={() => setOwnership(key)} />)}
+            </View>
+            {owner === 'ajeno' && <Text style={type.small}>Cuenta como lectura, pero no suma a tu inventario.</Text>}
+          </View>
+        )}
 
         {(status === 'leyendo' || status === 'leido') && (
           <Field

@@ -1,6 +1,6 @@
 import { listCovers, readCover, removeCover, saveCover } from '../data/covers';
 import * as db from '../data/database';
-import type { RemoteBook, RemoteMovement } from '../data/database';
+import type { GoalRow, RemoteBook, RemoteMovement } from '../data/database';
 import { downloadFile, supabase } from './client';
 
 const BUCKET = 'portadas';
@@ -80,11 +80,22 @@ async function push(userId: string): Promise<boolean> {
       .eq('user_id', userId).eq('id', item.id)).error);
     await db.markPushed({ deleted: [item] });
   }
+  if (pending.goals.length > 0) {
+    check((await supabase.from('goals').upsert(pending.goals.map((g) => ({ ...g, user_id: userId })), { onConflict: 'user_id,year' })).error);
+    await db.markPushed({ goals: pending.goals });
+  }
   if (pending.coversToDelete.length > 0) {
     check((await supabase.storage.from(BUCKET).remove(pending.coversToDelete.map((f) => `${userId}/${f}`))).error);
     await db.forgetTrash(pending.coversToDelete);
   }
   return pending.books.length + pending.deleted.length > 0;
+}
+
+async function pullGoals(userId: string, partnerId: string | null): Promise<boolean> {
+  const { data, error } = await supabase.from('goals').select('user_id, year, target, updated_at');
+  check(error);
+  const rows = (data ?? []) as (GoalRow & { user_id: string })[];
+  return db.applyGoals(rows.filter((g) => g.user_id === userId), rows.filter((g) => g.user_id === partnerId));
 }
 
 async function downloadCovers(token: string, userId: string, partnerId: string | null): Promise<boolean> {
@@ -137,6 +148,7 @@ export async function syncOnce(): Promise<SyncResult> {
   changed ||= partner.changed;
   if (state.partner_id) changed = (await pullBooks(state.partner_id, 'cursor.partner', db.applyPartnerBooks)) || changed;
 
+  changed = (await pullGoals(userId, state.partner_id)) || changed;
   changed = (await downloadCovers(session.access_token, userId, state.partner_id)) || changed;
   await db.setMeta('sync.last', String(Date.now()));
   return { changed, code: state.code };

@@ -5,12 +5,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { BarPair, Legend, MonthChart } from '../components/Compare';
+import { JointGoalCard } from '../components/GoalCard';
 import { LinkCard } from '../components/LinkCard';
+import { ListTools, useListState } from '../components/ListTools';
 import { PartnerCard } from '../components/PartnerCard';
 import { SyncStatus } from '../components/SyncStatus';
-import { belongsTo, filterBooks, formatNumber, formatPercent, formatRating, progressPercent, SECTION_NAME, STATUSES } from '../domain/books';
-import { byMonth, distinctOwned, personStats, readByBoth, topGenres } from '../domain/compare';
+import { WorkCard } from '../components/WorkCard';
+import type { Names } from '../components/WorkCard';
+import { belongsTo, compareBooks, formatNumber, formatPercent, formatRating, matches, pageText, progressPercent, SECTION_NAME, sortBooks, STATUSES } from '../domain/books';
+import type { SortKey } from '../domain/books';
+import { byMonth, personStats, readByBoth, topGenres } from '../domain/compare';
+import { bookOf, copiesOf, distinctTitles, jointCopies } from '../domain/joint';
+import type { Copy } from '../domain/joint';
 import type { Book, Status } from '../domain/types';
+import { groupWorks } from '../domain/works';
 import { useLibrary } from '../state/Library';
 import { useSync } from '../sync/Sync';
 import { colors, column, fonts, radius, type } from '../theme';
@@ -18,11 +26,13 @@ import { colors, column, fonts, radius, type } from '../theme';
 /** En la biblioteca de la otra persona, los nombres van en tercera persona. */
 const THEIR_SECTION: Record<Status, string> = { ...SECTION_NAME, inventario: 'Sus libros', deseado: 'Libros que quiere' };
 
+const LIST_SORTS: SortKey[] = ['movement', 'recent', 'oldest', 'title', 'author', 'rating', 'grouped'];
+
 export function TogetherScreen() {
   const { account, partner, state } = useSync();
   const navigation = useNavigation();
   const { top } = useSafeAreaInsets();
-  const [view, setView] = useState<'compare' | 'library'>('compare');
+  const [view, setView] = useState<'compare' | 'joint' | 'library'>('compare');
 
   const header = (
     <View style={styles.header}>
@@ -34,12 +44,14 @@ export function TogetherScreen() {
       {partner && (
         <View style={styles.chips}>
           <Chip label="Comparación" selected={view === 'compare'} onPress={() => setView('compare')} />
+          <Chip label="Todos los libros" selected={view === 'joint'} onPress={() => setView('joint')} />
           <Chip label={`Libros de ${partner.name}`} selected={view === 'library'} onPress={() => setView('library')} />
         </View>
       )}
     </View>
   );
 
+  if (account && partner && view === 'joint') return <JointLibrary header={header} top={top} names={{ mine: account.name, theirs: partner.name }} />;
   if (partner && view === 'library') return <PartnerLibrary header={header} top={top} />;
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
@@ -54,7 +66,7 @@ export function TogetherScreen() {
         )}
         {account && !partner && state === 'login' && <Button label="Entrar de nuevo" onPress={() => navigation.navigate('Account')} />}
         {account && !partner && state !== 'login' && <LinkCard />}
-        {account && partner && <Comparison me={account.name} other={partner.name} />}
+        {account && partner && <Comparison me={account.name} other={partner.name} onList={() => setView('joint')} />}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -62,14 +74,20 @@ export function TogetherScreen() {
 
 function PartnerLibrary({ header, top }: { header: React.JSX.Element; top: number }) {
   const { partnerBooks } = useLibrary();
-  const [status, setStatus] = useState<Status>('leyendo');
-  const shown = useMemo(() => filterBooks(partnerBooks, status, '', null), [partnerBooks, status]);
+  const [status, setStatus] = useState<Status>('inventario');
+  const inSection = useMemo(() => partnerBooks.filter((b) => belongsTo(b, status)), [partnerBooks, status]);
+  const list = useListState('partner', inSection, LIST_SORTS);
+  const { query, genres, match, sort } = list;
+  const shown = useMemo<Copy[][]>(() => {
+    const found = copiesOf(sortBooks(inSection.filter((b) => matches(b, query, genres, match)), sort), 'theirs');
+    return sort === 'grouped' ? groupWorks(found, bookOf) : found.map((c) => [c]);
+  }, [inSection, query, genres, match, sort]);
   return (
     <FlatList
       style={styles.screen}
       data={shown}
-      keyExtractor={(b) => b.id}
-      renderItem={({ item }) => <PartnerCard book={item} inventory={status === 'inventario'} />}
+      keyExtractor={(copies) => copies[0].id}
+      renderItem={({ item }) => (item.length > 1 ? <WorkCard copies={item} names={null} /> : <PartnerCard book={bookOf(item[0])} inventory={status === 'inventario'} />)}
       ListHeaderComponent={
         <View style={styles.header}>
           {header}
@@ -79,26 +97,66 @@ function PartnerLibrary({ header, top }: { header: React.JSX.Element; top: numbe
               return <Chip key={s} label={`${THEIR_SECTION[s]} (${count})`} selected={s === status} onPress={() => setStatus(s)} />;
             })}
           </ScrollView>
+          {inSection.length > 0 && <ListTools state={list} />}
         </View>
       }
-      ListEmptyComponent={<Text style={[type.body, styles.empty]}>No hay libros en esta sección.</Text>}
+      ListEmptyComponent={<Text style={[type.body, styles.empty]}>{list.filtering ? 'Sin resultados. Prueba con otra palabra o quita géneros.' : 'No hay libros en esta sección.'}</Text>}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={[styles.content, { paddingTop: top + 8 }]}
     />
   );
 }
 
-function Comparison({ me, other }: { me: string; other: string }) {
+/** Inventario de los dos en una sola lista. */
+function JointLibrary({ header, top, names }: { header: React.JSX.Element; top: number; names: Names }) {
   const { books, partnerBooks } = useLibrary();
+  const copies = useMemo(() => jointCopies(books, partnerBooks), [books, partnerBooks]);
+  const all = useMemo(() => copies.map(bookOf), [copies]);
+  const list = useListState('joint', all, LIST_SORTS);
+  const { query, genres, match, sort } = list;
+  const shown = useMemo<Copy[][]>(() => {
+    const compare = compareBooks(sort);
+    const has = (b: Book | null) => b !== null && matches(b, query, genres, match);
+    const found = copies.filter((c) => has(c.mine) || has(c.theirs)).sort((a, b) => compare(bookOf(a), bookOf(b)));
+    return sort === 'grouped' ? groupWorks(found, bookOf) : found.map((c) => [c]);
+  }, [copies, query, genres, match, sort]);
+  const total = shown.reduce((sum, group) => sum + group.length, 0);
+  return (
+    <FlatList
+      style={styles.screen}
+      data={shown}
+      keyExtractor={(group) => group[0].id}
+      renderItem={({ item }) => <WorkCard copies={item} names={names} />}
+      ListHeaderComponent={
+        <View style={styles.header}>
+          {header}
+          {copies.length > 0 && <ListTools state={list} />}
+          <Text style={type.small}>
+            {formatNumber(total)} {total === 1 ? 'libro' : 'libros'}{sort === 'grouped' ? `, ${formatNumber(shown.length)} ${shown.length === 1 ? 'título distinto' : 'títulos distintos'}` : ''}
+          </Text>
+        </View>
+      }
+      ListEmptyComponent={<Text style={[type.body, styles.empty]}>{list.filtering ? 'Sin resultados. Prueba con otra palabra o quita géneros.' : 'Todavía no hay libros en el inventario de ninguno.'}</Text>}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, { paddingTop: top + 8 }]}
+    />
+  );
+}
+
+function Comparison({ me, other, onList }: { me: string; other: string; onList: () => void }) {
+  const { books, partnerBooks, goals, partnerGoals } = useLibrary();
+  const navigation = useNavigation();
   const [measure, setMeasure] = useState<'books' | 'pages'>('books');
   const mine = useMemo(() => personStats(books), [books]);
   const theirs = useMemo(() => personStats(partnerBooks), [partnerBooks]);
-  const distinct = useMemo(() => distinctOwned(books, partnerBooks), [books, partnerBooks]);
+  const copies = useMemo(() => jointCopies(books, partnerBooks), [books, partnerBooks]);
+  const distinct = useMemo(() => distinctTitles(copies), [copies]);
   const months = byMonth(books, partnerBooks, measure, Date.now());
   const genres = useMemo(() => topGenres(books, partnerBooks), [books, partnerBooks]);
   const shared = useMemo(() => readByBoth(books, partnerBooks), [books, partnerBooks]);
   const genreMax = Math.max(1, ...genres.flatMap((g) => [g.mine, g.theirs]));
   const legend = <Legend mine={me} theirs={other} />;
-  const owned = mine.owned + theirs.owned;
+  const owned = copies.length;
 
   return (
     <>
@@ -109,8 +167,12 @@ function Comparison({ me, other }: { me: string; other: string }) {
           <Total value={mine.read + theirs.read} label="libros leídos" />
           <Total value={mine.pages + theirs.pages} label="páginas leídas" />
         </View>
-        {distinct < owned && <Text style={[type.small, styles.center]}>Son {formatNumber(distinct)} títulos distintos, porque algunos los tienen ambos.</Text>}
+        {distinct < owned && <Text style={[type.small, styles.center]}>Son {formatNumber(distinct)} títulos distintos, porque algunos están repetidos.</Text>}
+        <Button label="Ver la lista completa" icon="list-outline" onPress={onList} />
+        <Button label="Conteo por autor y editorial" icon="stats-chart-outline" kind="secondary" onPress={() => navigation.navigate('Counts', { scope: 'both' })} />
       </View>
+
+      <JointGoalCard books={books} goals={goals} partnerBooks={partnerBooks} partnerGoals={partnerGoals} me={me} other={other} />
 
       <View style={styles.card}>
         <Text style={type.title} accessibilityRole="header">Leyendo ahora</Text>
@@ -205,7 +267,7 @@ function ReadingList({ name, color, books }: { name: string; color: string; book
           <View style={styles.track}>
             <View style={[styles.fill, { width: `${progressPercent(b.currentPage, b.totalPages)}%`, backgroundColor: color }]} />
           </View>
-          <Text style={type.small}>Página {formatNumber(b.currentPage)} de {formatNumber(b.totalPages)}</Text>
+          <Text style={type.small}>{pageText(b.currentPage, b.totalPages)}</Text>
         </View>
       ))}
     </View>

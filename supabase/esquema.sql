@@ -53,6 +53,25 @@ create table if not exists public.books (
 );
 create index if not exists books_changes on public.books (user_id, seq);
 
+-- Datos agregados en la versión 1.2: varios géneros, de quién es el libro y metas de lectura.
+alter table public.books add column if not exists ownership text not null default 'propio';
+alter table public.books add column if not exists source_id text;
+alter table public.books drop constraint if exists books_genre_check;
+alter table public.books add constraint books_genre_check check (char_length(genre) <= 320);
+alter table public.books drop constraint if exists books_ownership_check;
+alter table public.books add constraint books_ownership_check check (ownership in ('propio', 'ajeno', 'compartido'));
+alter table public.books drop constraint if exists books_source_check;
+alter table public.books add constraint books_source_check check (source_id ~ '^[A-Za-z0-9_-]{1,64}$');
+
+-- Meta de libros leídos por año. Con target 0, la meta está quitada.
+create table if not exists public.goals (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  year integer not null check (year between 2000 and 2200),
+  target integer not null check (target between 0 and 9999),
+  updated_at bigint not null,
+  primary key (user_id, year)
+);
+
 create table if not exists public.movements (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id text not null check (id ~ '^[A-Za-z0-9_-]{1,64}$'),
@@ -84,6 +103,17 @@ begin
   return new;
 end $$;
 
+create or replace function private.keep_newest_goal() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.updated_at <= old.updated_at then return null; end if;
+  return new;
+end $$;
+revoke all on function private.keep_newest_goal() from public, anon;
+
+drop trigger if exists keep_newest_goal on public.goals;
+create trigger keep_newest_goal before update on public.goals
+  for each row execute function private.keep_newest_goal();
 drop trigger if exists stamp_change on public.books;
 create trigger stamp_change before insert or update on public.books
   for each row execute function private.stamp_change();
@@ -106,10 +136,11 @@ alter table public.links enable row level security;
 alter table private.invites enable row level security;
 alter table public.books enable row level security;
 alter table public.movements enable row level security;
+alter table public.goals enable row level security;
 
-revoke all on public.profiles, public.links, public.books, public.movements from anon, authenticated;
+revoke all on public.profiles, public.links, public.books, public.movements, public.goals from anon, authenticated;
 revoke all on private.invites from anon, authenticated;
-grant select, insert, update on public.profiles, public.books to authenticated;
+grant select, insert, update on public.profiles, public.books, public.goals to authenticated;
 grant select, insert on public.movements to authenticated;
 
 drop policy if exists "ver perfiles" on public.profiles;
@@ -138,6 +169,16 @@ create policy "ver mis movimientos" on public.movements for select to authentica
 drop policy if exists "crear mis movimientos" on public.movements;
 create policy "crear mis movimientos" on public.movements for insert to authenticated
   with check (user_id = (select auth.uid()));
+
+drop policy if exists "ver metas" on public.goals;
+create policy "ver metas" on public.goals for select to authenticated
+  using (user_id = (select auth.uid()) or user_id = (select private.partner()));
+drop policy if exists "crear mis metas" on public.goals;
+create policy "crear mis metas" on public.goals for insert to authenticated
+  with check (user_id = (select auth.uid()));
+drop policy if exists "editar mis metas" on public.goals;
+create policy "editar mis metas" on public.goals for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- Vínculo entre las dos cuentas --------------------------------------------------------------
 
@@ -213,6 +254,9 @@ drop policy if exists "borrar mis portadas" on storage.objects;
 create policy "borrar mis portadas" on storage.objects for delete to authenticated
   using (bucket_id = 'portadas' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
+-- Avisa a la API que hay columnas nuevas.
+notify pgrst, 'reload schema';
+
 commit;
 
-select 'Listo: base de datos creada' as resultado;
+select 'Listo: base de datos en la versión 1.2' as resultado;

@@ -20,7 +20,7 @@ const THIS_DEVICE = Platform.OS === 'web' ? 'este computador' : 'este teléfono'
 const countBooks = (n: number) => `${n} ${n === 1 ? 'libro' : 'libros'}`;
 
 export function SettingsScreen({ navigation }: NativeStackScreenProps<RootStack, 'Settings'>) {
-  const { books, movements, restore } = useLibrary();
+  const { books, movements, goals, restore } = useLibrary();
   const { bottom } = useSafeAreaInsets();
   const { account } = useSync();
   const [busy, setBusy] = useState(false);
@@ -78,7 +78,7 @@ export function SettingsScreen({ navigation }: NativeStackScreenProps<RootStack,
             <Button
               label={`Guardar en ${DEVICE}`} icon="download-outline" disabled={busy || books.length === 0}
               onPress={() => run('No se guardó el respaldo', async () => {
-                const name = await saveBackupToFolder(books, movements);
+                const name = await saveBackupToFolder(books, movements, goals);
                 if (name) Alert.alert('Respaldo guardado', name);
               })}
             />
@@ -86,7 +86,7 @@ export function SettingsScreen({ navigation }: NativeStackScreenProps<RootStack,
           {Platform.OS !== 'web' && <Button
             label={Platform.OS === 'ios' ? 'Guardar o compartir' : 'Compartir archivo'} icon="share-outline"
             kind={Platform.OS === 'android' ? 'secondary' : 'primary'} disabled={busy || books.length === 0}
-            onPress={() => run('No se creó el respaldo', () => shareBackup(books, movements))}
+            onPress={() => run('No se creó el respaldo', () => shareBackup(books, movements, goals))}
           />}
         </View>
         <View style={styles.card}>

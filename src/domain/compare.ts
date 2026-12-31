@@ -1,4 +1,5 @@
-import { normalize, summarize } from './books.ts';
+import { normalize, sortBooks, splitGenres, summarize } from './books.ts';
+import { groupWorks } from './works.ts';
 import type { Summary } from './books.ts';
 import type { Book } from './types.ts';
 
@@ -31,9 +32,6 @@ export interface SharedBook {
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
-/** El mismo libro aunque cambien tildes, mayúsculas o signos. */
-export const bookKey = (b: Book) => `${normalize(b.title)}|${normalize(b.author)}`.replace(/[^\p{L}\p{N}|]+/gu, ' ').trim();
-
 export function personStats(books: Book[]): PersonStats {
   const ratings = books.filter((b) => b.status === 'leido' && b.rating !== null).map((b) => b.rating as number);
   return {
@@ -43,11 +41,6 @@ export function personStats(books: Book[]): PersonStats {
     average: ratings.length > 0 ? ratings.reduce((sum, r) => sum + r, 0) / ratings.length : null,
     rated: ratings.length,
   };
-}
-
-/** Títulos distintos entre ambos; un libro que tienen los dos cuenta una vez. */
-export function distinctOwned(mine: Book[], theirs: Book[]): number {
-  return new Set([...mine, ...theirs].filter((b) => b.status !== 'deseado').map(bookKey)).size;
 }
 
 /** Libros terminados (o sus páginas) por mes, desde hace `count` meses hasta hoy. */
@@ -73,11 +66,13 @@ export function topGenres(mine: Book[], theirs: Book[], limit = 5): GenrePair[] 
   const pairs = new Map<string, GenrePair>();
   const add = (books: Book[], who: 'mine' | 'theirs') => {
     for (const b of books) {
-      const key = normalize(b.genre);
-      if (b.status !== 'leido' || !key) continue;
-      const pair = pairs.get(key) ?? { genre: b.genre.trim(), mine: 0, theirs: 0 };
-      pair[who] += 1;
-      pairs.set(key, pair);
+      if (b.status !== 'leido') continue;
+      for (const genre of splitGenres(b.genre)) {
+        const key = normalize(genre);
+        const pair = pairs.get(key) ?? { genre, mine: 0, theirs: 0 };
+        pair[who] += 1;
+        pairs.set(key, pair);
+      }
     }
   };
   add(mine, 'mine');
@@ -89,12 +84,11 @@ export function topGenres(mine: Book[], theirs: Book[], limit = 5): GenrePair[] 
 
 /** Libros que leyeron los dos, para ver las notas lado a lado. */
 export function readByBoth(mine: Book[], theirs: Book[]): SharedBook[] {
-  const read = (books: Book[]) => new Map(books.filter((b) => b.status === 'leido').map((b) => [bookKey(b), b]));
-  const others = read(theirs);
-  const shared: SharedBook[] = [];
-  for (const [key, book] of read(mine)) {
-    const other = others.get(key);
-    if (other) shared.push({ mine: book, theirs: other });
-  }
-  return shared.sort((a, b) => a.mine.title.localeCompare(b.mine.title));
+  const own = new Set(mine);
+  const read = sortBooks([...mine, ...theirs].filter((b) => b.status === 'leido'), 'title');
+  return groupWorks(read, (b) => b).flatMap((group) => {
+    const a = group.find((b) => own.has(b));
+    const b = group.find((x) => !own.has(x));
+    return a && b ? [{ mine: a, theirs: b }] : [];
+  });
 }

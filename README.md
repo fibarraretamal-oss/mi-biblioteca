@@ -105,6 +105,8 @@ src/
     types.ts                 Libro y movimiento
     books.ts                 Estados, progreso, fechas, validación, búsqueda
     crop.ts                  Cálculo del recorte 2:3
+    works.ts                 Reconoce títulos repetidos o parecidos
+    joint.ts                 Inventario de los dos y conteos
     compare.ts               Estadísticas entre las dos personas
     backup.ts                Formato y validación del .zip
   data/
@@ -125,6 +127,9 @@ tests/domain.test.ts         Pruebas de las reglas
 
 - **En inventario** cuenta los libros de Mis libros, Leyendo y Leídos. Solo quedan fuera los de Libros que quiero.
 - **Mis libros** muestra todo el inventario, con una etiqueta que dice en qué va cada libro.
+- Un libro **ajeno** se cuenta como leído, pero no suma al inventario. Uno **de ambos** suma a cada persona y una sola vez en el total conjunto.
+- **Título, sin repetir** junta títulos iguales o casi iguales del mismo autor. Ignora artículos, finales como "y otros cuentos" y datos de la edición. Los tomos y números distintos quedan separados.
+- La **meta anual** cuenta los libros con fecha de término en ese año.
 - **Páginas leídas** suma los libros terminados y el avance de los que estás leyendo.
 - Si devuelves a Mis libros un libro a medio leer, conserva la página y la fecha de inicio.
 - Si vuelves a leer un libro terminado, parte de la página 0 con una fecha de inicio nueva.

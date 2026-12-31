@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { removeCover, storeCover, writeCover } from '../data/covers';
+import { readCover, removeCover, storeCover, writeCover } from '../data/covers';
 import * as db from '../data/database';
 import { booksToMerge } from '../domain/backup';
 import type { Backup } from '../domain/backup';
 import { createBook, editBook, moveBook, setCurrentPage } from '../domain/books';
 import type { Change } from '../domain/books';
-import type { Book, BookFields, Movement, Status } from '../domain/types';
+import { linkedTo } from '../domain/joint';
+import type { Book, BookFields, Goal, Movement, Status } from '../domain/types';
 
 /** Qué hacer con la portada al guardar el formulario. */
 export type CoverChange = { type: 'keep' } | { type: 'remove' } | { type: 'new'; tempUri: string };
@@ -22,6 +23,8 @@ interface Library {
   movements: Movement[];
   /** Libros de la persona vinculada, solo para mirar. */
   partnerBooks: Book[];
+  goals: Goal[];
+  partnerGoals: Goal[];
   /** Vuelve a leer los datos guardados, después de sincronizar. */
   reload: () => Promise<void>;
   retry: () => void;
@@ -30,7 +33,11 @@ interface Library {
   move: (book: Book, to: Status) => Promise<Book>;
   /** Devuelve el libro guardado; si quedó en "leido", se acaba de terminar. */
   savePage: (book: Book, page: number) => Promise<Book>;
-  saveReview: (book: Book, rating: number | null, review: string) => Promise<void>;
+  saveReview: (book: Book, rating: number | null, review: string, finishedAt: number | null) => Promise<void>;
+  /** Registra en mi cuenta un libro de la otra persona: lo leí, lo estoy leyendo o es de los dos. */
+  adopt: (source: Book, as: 'leido' | 'leyendo' | 'compartido') => Promise<Book>;
+  /** Con 0 se quita la meta. */
+  setGoal: (year: number, target: number) => Promise<void>;
   remove: (book: Book) => Promise<void>;
   restore: (backup: Backup, mode: 'replace' | 'merge') => Promise<number>;
 }
@@ -39,7 +46,7 @@ const Context = createContext<Library | null>(null);
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Library['phase']>('loading');
-  const [data, setData] = useState<{ books: Book[]; movements: Movement[]; partnerBooks: Book[] }>({ books: [], movements: [], partnerBooks: [] });
+  const [data, setData] = useState<db.Stored>({ books: [], movements: [], partnerBooks: [], goals: [], partnerGoals: [] });
 
   const reload = useCallback(async () => {
     setData(await db.readAll());
@@ -80,6 +87,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       books: data.books,
       movements: data.movements,
       partnerBooks: data.partnerBooks,
+      goals: data.goals,
+      partnerGoals: data.partnerGoals,
       reload,
       retry,
       addBook: (fields, status, cover, dates) =>
@@ -98,8 +107,34 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       },
       move: (book, to) => save(moveBook(book, to, Date.now())),
       savePage: (book, page) => save(setCurrentPage(book, page, Date.now())),
-      saveReview: async (book, rating, review) => {
-        await save({ book: { ...book, rating, review: review.trim(), updatedAt: Date.now() }, movement: null });
+      saveReview: async (book, rating, review, finishedAt) => {
+        await save({ book: { ...book, rating, review: review.trim(), finishedAt, updatedAt: Date.now() }, movement: null });
+      },
+      adopt: async (source, as) => {
+        const now = Date.now();
+        const mine = linkedTo(source, data.books);
+        if (mine) {
+          if (as !== 'compartido') return save(moveBook(mine, as, now));
+          return save({ book: { ...mine, ownership: 'compartido', updatedAt: now }, movement: null });
+        }
+        const { title, author, genre, publisher, totalPages } = source;
+        const shared = as === 'compartido' || source.ownership === 'compartido';
+        const bytes = source.coverFile ? await readCover(source.coverFile) : null;
+        // Copia propia de la portada: la de la otra persona puede cambiar o borrarse.
+        const cover = bytes ? await writeCover(bytes) : null;
+        try {
+          return await save(createBook(
+            { title, author, genre, publisher, totalPages, ownership: shared ? 'compartido' : 'ajeno', sourceId: source.id },
+            as === 'compartido' ? 'inventario' : as, cover, now,
+          ));
+        } catch (e) {
+          removeCover(cover);
+          throw e;
+        }
+      },
+      setGoal: async (year, target) => {
+        await db.saveGoal({ year, target });
+        await reload();
       },
       remove: async (book) => {
         await db.deleteBook(book.id);
@@ -122,7 +157,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             books.push({ ...b, coverFile, updatedAt: now });
           }
           const ids = new Set(books.map((b) => b.id));
-          await db.importLibrary(books, backup.movements.filter((m) => ids.has(m.bookId)), replace);
+          await db.importLibrary(books, backup.movements.filter((m) => ids.has(m.bookId)), backup.goals, replace);
           for (const old of data.books) if (replace || ids.has(old.id)) removeCover(old.coverFile);
         } catch (e) {
           written.forEach(removeCover);

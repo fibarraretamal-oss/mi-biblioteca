@@ -3,20 +3,20 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { unpackBackup } from '../domain/backup';
 import type { Backup } from '../domain/backup';
-import type { Book, Movement } from '../domain/types';
+import type { Book, Goal, Movement } from '../domain/types';
 import { backupName, buildZip } from './backupZip';
 
 const MIME = 'application/zip';
 
 /** Abre el menú de compartir del teléfono (Archivos, Drive, WhatsApp, correo...). */
-export async function shareBackup(books: Book[], movements: Movement[]): Promise<void> {
+export async function shareBackup(books: Book[], movements: Movement[], goals: Goal[]): Promise<void> {
   const file = new File(Paths.cache, backupName(new Date()));
-  await file.write(await buildZip(books, movements));
+  await file.write(await buildZip(books, movements, goals));
   await Sharing.shareAsync(file.uri, { mimeType: MIME, UTI: 'public.zip-archive', dialogTitle: 'Guardar respaldo' });
 }
 
 /** Android: guarda el respaldo en una carpeta elegida, sin pasar por otra app. */
-export async function saveBackupToFolder(books: Book[], movements: Movement[]): Promise<string | null> {
+export async function saveBackupToFolder(books: Book[], movements: Movement[], goals: Goal[]): Promise<string | null> {
   let folder: Directory;
   try {
     folder = await Directory.pickDirectoryAsync();
@@ -24,7 +24,7 @@ export async function saveBackupToFolder(books: Book[], movements: Movement[]): 
     return null; // El usuario cerró el selector.
   }
   const name = backupName(new Date());
-  await folder.createFile(name, MIME).write(await buildZip(books, movements));
+  await folder.createFile(name, MIME).write(await buildZip(books, movements, goals));
   return name;
 }
 

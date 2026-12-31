@@ -1,4 +1,4 @@
-import type { Book, Movement } from '../domain/types';
+import type { Book, Goal, Movement } from '../domain/types';
 import { announceLocalChange } from '../sync/changes';
 import { openSqlite } from './sqlite';
 import type { Sqlite, Value } from './sqlite';
@@ -9,8 +9,9 @@ export type BookRow = {
   id: string; title: string; author: string; genre: string; publisher: string;
   total_pages: number; current_page: number; status: Book['status']; cover_file: string | null;
   created_at: number; moved_at: number; started_at: number | null; finished_at: number | null;
-  rating: number | null; review: string; updated_at: number;
+  rating: number | null; review: string; updated_at: number; ownership: Book['ownership']; source_id: string | null;
 };
+export type GoalRow = Goal & { updated_at: number };
 export type MovementRow = { id: string; book_id: string; from_status: Movement['from']; to_status: Movement['to']; at: number };
 
 /** Se abre una sola vez, aunque varias partes de la app la pidan al mismo tiempo. */
@@ -96,6 +97,21 @@ async function prepare(): Promise<Sqlite> {
       `);
     });
   }
+  if (version < 3) {
+    await d.withTransactionAsync(async () => {
+      await d.execAsync(`
+        ALTER TABLE books ADD COLUMN ownership TEXT NOT NULL DEFAULT 'propio';
+        ALTER TABLE books ADD COLUMN source_id TEXT;
+        ALTER TABLE partner_books ADD COLUMN ownership TEXT NOT NULL DEFAULT 'propio';
+        ALTER TABLE partner_books ADD COLUMN source_id TEXT;
+        CREATE TABLE goals (year INTEGER PRIMARY KEY NOT NULL, target INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE partner_goals (year INTEGER PRIMARY KEY NOT NULL, target INTEGER NOT NULL);
+        -- Se baja todo otra vez, por si llegó algo con los datos nuevos antes de actualizar este equipo.
+        DELETE FROM meta WHERE key LIKE 'cursor.%';
+        PRAGMA user_version = 3;
+      `);
+    });
+  }
   return d;
 }
 
@@ -103,10 +119,18 @@ const toBook = (r: BookRow): Book => ({
   id: r.id, title: r.title, author: r.author, genre: r.genre, publisher: r.publisher,
   totalPages: r.total_pages, currentPage: r.current_page, status: r.status, coverFile: r.cover_file,
   createdAt: r.created_at, movedAt: r.moved_at, startedAt: r.started_at, finishedAt: r.finished_at,
-  rating: r.rating, review: r.review, updatedAt: r.updated_at,
+  rating: r.rating, review: r.review, updatedAt: r.updated_at, ownership: r.ownership, sourceId: r.source_id,
 });
 
-export async function readAll(): Promise<{ books: Book[]; movements: Movement[]; partnerBooks: Book[] }> {
+export interface Stored {
+  books: Book[];
+  movements: Movement[];
+  partnerBooks: Book[];
+  goals: Goal[];
+  partnerGoals: Goal[];
+}
+
+export async function readAll(): Promise<Stored> {
   await queue;
   const d = await open();
   const books = await d.getAllAsync<BookRow>('SELECT * FROM books');
@@ -115,30 +139,34 @@ export async function readAll(): Promise<{ books: Book[]; movements: Movement[];
   return {
     books: books.map(toBook),
     partnerBooks: partnerBooks.map(toBook),
+    goals: await d.getAllAsync<Goal>('SELECT year, target FROM goals WHERE target > 0 ORDER BY year'),
+    partnerGoals: await d.getAllAsync<Goal>('SELECT year, target FROM partner_goals WHERE target > 0 ORDER BY year'),
     movements: movements.map((m) => ({ id: m.id, bookId: m.book_id, from: m.from_status, to: m.to_status, at: m.at })),
   };
 }
 
 const COLUMNS = `id, title, author, genre, publisher, total_pages, current_page, status, cover_file,
-  created_at, moved_at, started_at, finished_at, rating, review, updated_at`;
+  created_at, moved_at, started_at, finished_at, rating, review, updated_at, ownership, source_id`;
 
 const rowValues = (r: BookRow): Value[] => [
   r.id, r.title, r.author, r.genre, r.publisher, r.total_pages, r.current_page, r.status, r.cover_file,
   r.created_at, r.moved_at, r.started_at, r.finished_at, r.rating, r.review, r.updated_at,
+  // Un servidor sin el script nuevo no envía estos dos datos.
+  r.ownership ?? 'propio', r.source_id ?? null,
 ];
 
 const toRow = (b: Book): BookRow => ({
   id: b.id, title: b.title, author: b.author, genre: b.genre, publisher: b.publisher,
   total_pages: b.totalPages, current_page: b.currentPage, status: b.status, cover_file: b.coverFile,
   created_at: b.createdAt, moved_at: b.movedAt, started_at: b.startedAt, finished_at: b.finishedAt,
-  rating: b.rating, review: b.review, updated_at: b.updatedAt,
+  rating: b.rating, review: b.review, updated_at: b.updatedAt, ownership: b.ownership, source_id: b.sourceId,
 });
 
 async function putRow(d: Sqlite, table: 'books' | 'partner_books', row: BookRow, dirty: 0 | 1) {
   const own = table === 'books';
   const updates = COLUMNS.split(',').map((c) => c.trim()).filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`);
   await d.runAsync(
-    `INSERT INTO ${table} (${COLUMNS}${own ? ', dirty' : ''}) VALUES (${Array(16).fill('?').join(', ')}${own ? ', ?' : ''})
+    `INSERT INTO ${table} (${COLUMNS}${own ? ', dirty' : ''}) VALUES (${rowValues(row).map(() => '?').join(', ')}${own ? ', ?' : ''})
      ON CONFLICT(id) DO UPDATE SET ${updates.join(', ')}${own ? ', dirty = excluded.dirty' : ''}`,
     own ? [...rowValues(row), dirty] : rowValues(row),
   );
@@ -190,13 +218,25 @@ export async function saveBook(book: Book, movement: Movement | null): Promise<v
   announceLocalChange();
 }
 
+async function putGoal(d: Sqlite, { year, target }: Goal) {
+  const old = await find<{ updated_at: number }>(d, 'SELECT updated_at FROM goals WHERE year = ?', [year]);
+  await d.runAsync('INSERT OR REPLACE INTO goals (year, target, updated_at, dirty) VALUES (?, ?, ?, 1)',
+    [year, target, Math.max(Date.now(), (old?.updated_at ?? 0) + 1)]);
+}
+
+/** Con target 0 se quita la meta de ese año. */
+export async function saveGoal(goal: Goal): Promise<void> {
+  await write((d) => putGoal(d, goal));
+  announceLocalChange();
+}
+
 export async function deleteBook(id: string): Promise<void> {
   await write((d) => dropLocalBook(d, id));
   announceLocalChange();
 }
 
 /** Importa un respaldo en una sola transacción: si algo falla, la biblioteca queda como estaba. */
-export async function importLibrary(books: Book[], movements: Movement[], replace: boolean): Promise<void> {
+export async function importLibrary(books: Book[], movements: Movement[], goals: Goal[], replace: boolean): Promise<void> {
   await write(async (d) => {
     if (replace) {
       const incoming = new Set(books.map((b) => b.id));
@@ -206,6 +246,7 @@ export async function importLibrary(books: Book[], movements: Movement[], replac
     }
     for (const b of books) await putLocalBook(d, b);
     for (const m of movements) await putMovement(d, toMovementRow(m), 1);
+    for (const g of goals) await putGoal(d, g);
   });
   announceLocalChange();
 }
@@ -231,6 +272,7 @@ export interface Pending {
   deleted: { id: string; at: number }[];
   coversToUpload: string[];
   coversToDelete: string[];
+  goals: GoalRow[];
 }
 
 export async function readPending(): Promise<Pending> {
@@ -243,20 +285,22 @@ export async function readPending(): Promise<Pending> {
     deleted: await d.getAllAsync<{ id: string; at: number }>('SELECT id, at FROM deleted_books'),
     coversToUpload: files(await d.getAllAsync<{ file: string }>(
       'SELECT cover_file AS file FROM books WHERE dirty = 1 AND cover_file IS NOT NULL AND cover_file NOT IN (SELECT file FROM uploaded_covers)')),
+    goals: await d.getAllAsync<GoalRow>('SELECT year, target, updated_at FROM goals WHERE dirty = 1'),
     coversToDelete: files(await d.getAllAsync<{ file: string }>('SELECT file FROM cover_trash')),
   };
 }
 
 export async function countPending(): Promise<number> {
   const p = await readPending();
-  return p.books.length + p.deleted.length + p.movements.length;
+  return p.books.length + p.deleted.length + p.movements.length + p.goals.length;
 }
 
 /** Solo quita la marca si el libro no volvió a cambiar mientras se subía. */
-export function markPushed(done: Partial<Pick<Pending, 'books' | 'movements' | 'deleted'>>): Promise<void> {
+export function markPushed(done: Partial<Pick<Pending, 'books' | 'movements' | 'deleted' | 'goals'>>): Promise<void> {
   return write(async (d) => {
     for (const b of done.books ?? []) await d.runAsync('UPDATE books SET dirty = 0 WHERE id = ? AND updated_at = ?', [b.id, b.updated_at]);
     for (const m of done.movements ?? []) await d.runAsync('UPDATE movements SET dirty = 0 WHERE id = ?', [m.id]);
+    for (const g of done.goals ?? []) await d.runAsync('UPDATE goals SET dirty = 0 WHERE year = ? AND updated_at = ?', [g.year, g.updated_at]);
     for (const x of done.deleted ?? []) await d.runAsync('DELETE FROM deleted_books WHERE id = ? AND at = ?', [x.id, x.at]);
   });
 }
@@ -292,7 +336,8 @@ export function applyOwnBooks(rows: RemoteBook[], cursor: number): Promise<Appli
         await d.runAsync('DELETE FROM movements WHERE book_id = ?', [row.id]);
         await d.runAsync('DELETE FROM books WHERE id = ?', [row.id]);
       } else {
-        if (local && local.updated_at === row.updated_at) {
+        if (local && local.updated_at === row.updated_at
+          && local.ownership === (row.ownership ?? 'propio') && local.source_id === (row.source_id ?? null)) {
           await d.runAsync('UPDATE books SET dirty = 0 WHERE id = ?', [row.id]);
           continue;
         }
@@ -334,6 +379,27 @@ export function applyPartnerBooks(rows: RemoteBook[], cursor: number): Promise<A
   });
 }
 
+/** Metas de la cuenta y de la otra persona. Son pocas, así que se leen completas. */
+export function applyGoals(own: GoalRow[], partner: Goal[]): Promise<boolean> {
+  return write(async (d) => {
+    let changed = false;
+    for (const g of own) {
+      const local = await find<GoalRow>(d, 'SELECT year, target, updated_at FROM goals WHERE year = ?', [g.year]);
+      if (local && local.updated_at >= g.updated_at) continue;
+      await d.runAsync('INSERT OR REPLACE INTO goals (year, target, updated_at, dirty) VALUES (?, ?, ?, 0)', [g.year, g.target, g.updated_at]);
+      changed = true;
+    }
+    const show = (goals: Goal[]) => JSON.stringify(goals.map((g) => [g.year, g.target]).sort((a, b) => a[0] - b[0]));
+    const before = await d.getAllAsync<Goal>('SELECT year, target FROM partner_goals');
+    if (show(before) !== show(partner)) {
+      await d.runAsync('DELETE FROM partner_goals', []);
+      for (const g of partner) await d.runAsync('INSERT INTO partner_goals (year, target) VALUES (?, ?)', [g.year, g.target]);
+      changed = true;
+    }
+    return changed;
+  });
+}
+
 /** Al cambiar o quitar el vínculo se borra lo que se tenía de la otra persona. */
 export function setPartner(id: string | null, name: string | null): Promise<Applied> {
   return write(async (d) => {
@@ -342,6 +408,7 @@ export function setPartner(id: string | null, name: string | null): Promise<Appl
     if ((saved?.value ?? null) === id) return { changed: false, unusedCovers: [] };
     const covers = await d.getAllAsync<{ file: string }>('SELECT cover_file AS file FROM partner_books WHERE cover_file IS NOT NULL');
     await d.runAsync('DELETE FROM partner_books', []);
+    await d.runAsync('DELETE FROM partner_goals', []);
     await putMeta(d, 'cursor.partner', null);
     await putMeta(d, 'partner.id', id);
     return { changed: true, unusedCovers: covers.map((c) => c.file) };
@@ -362,6 +429,7 @@ export function adoptAccount(accountId: string): Promise<string[]> {
         'SELECT cover_file AS file FROM books WHERE cover_file IS NOT NULL UNION SELECT cover_file FROM partner_books WHERE cover_file IS NOT NULL');
       await d.execAsync(`DELETE FROM movements; DELETE FROM books; DELETE FROM partner_books;
         DELETE FROM deleted_books; DELETE FROM uploaded_covers; DELETE FROM cover_trash;
+        DELETE FROM goals; DELETE FROM partner_goals;
         DELETE FROM meta WHERE key LIKE 'cursor.%' OR key LIKE 'partner.%' OR key LIKE 'sync.%';`);
     }
     await putMeta(d, 'account.id', accountId);

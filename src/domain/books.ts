@@ -64,6 +64,29 @@ export function parseInteger(text: string): number | null {
   return /^\d{1,6}$/.test(clean) ? Number(clean) : null;
 }
 
+/** Página 130 de 282 - 152 restantes */
+export function pageText(page: number, total: number): string {
+  const left = total - page;
+  return `Página ${formatNumber(page)} de ${formatNumber(total)}${left > 0 ? ` - ${formatNumber(left)} ${left === 1 ? 'restante' : 'restantes'}` : ''}`;
+}
+
+// --- Géneros ------------------------------------------------------------------
+
+export const MAX_GENRES = 5;
+
+/** Separa los géneros guardados en un libro, sin repetir por tildes o mayúsculas. */
+export function splitGenres(text: string): string[] {
+  const seen = new Map<string, string>();
+  for (const part of text.split(/[,;\n]/)) {
+    const genre = part.trim();
+    const key = normalize(genre);
+    if (key && !seen.has(key)) seen.set(key, genre);
+  }
+  return [...seen.values()].slice(0, MAX_GENRES);
+}
+
+export const joinGenres = (genres: string[]): string => splitGenres(genres.join('\n')).join(', ');
+
 // --- Creación y cambios de estado ---------------------------------------------
 
 export interface Change {
@@ -85,6 +108,8 @@ export function moveBook(book: Book, to: Status, now: number): Change {
     }
     next.finishedAt = null;
   }
+  // Un libro ajeno que pasa al inventario es porque ahora lo tengo.
+  if (to === 'inventario' && book.ownership === 'ajeno') next.ownership = 'propio';
   if (to === 'leido') {
     next.currentPage = book.totalPages;
     next.finishedAt = now;
@@ -95,6 +120,8 @@ export function moveBook(book: Book, to: Status, now: number): Change {
 export function createBook(fields: BookFields, status: Status, coverFile: string | null, now: number): Change {
   const book: Book = {
     id: newId(),
+    ownership: 'propio',
+    sourceId: null,
     ...fields,
     status,
     coverFile,
@@ -212,7 +239,7 @@ export function summarize(books: Book[]): Summary {
   let pages = 0;
   for (const b of books) {
     // Un libro que se está leyendo o ya se leyó sigue siendo parte del inventario.
-    if (b.status !== 'deseado') owned += 1;
+    if (belongsTo(b, 'inventario')) owned += 1;
     if (b.status === 'leido') read += 1;
     pages += b.status === 'leido' ? b.totalPages : b.currentPage;
   }
@@ -228,9 +255,9 @@ export function normalize(text: string): string {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
-/** Mis libros es el inventario: incluye también los que se están leyendo y los leídos. */
+/** Mis libros es el inventario: también los que se están leyendo y los leídos, pero no los ajenos. */
 export function belongsTo(book: Book, section: Status): boolean {
-  return section === 'inventario' ? book.status !== 'deseado' : book.status === section;
+  return section === 'inventario' ? book.status !== 'deseado' && book.ownership !== 'ajeno' : book.status === section;
 }
 
 /** Etiqueta que muestra en qué va cada libro del inventario. */
@@ -241,24 +268,72 @@ export function stateLabel(book: Book): string {
   return paused ? `En pausa · ${formatPercent(book.currentPage, book.totalPages)}` : 'Sin empezar';
 }
 
-export function filterBooks(books: Book[], status: Status, query: string, genre: string | null): Book[] {
-  const words = normalize(query).split(/\s+/).filter(Boolean);
-  return books
-    .filter((b) => belongsTo(b, status))
-    .filter((b) => genre === null || normalize(b.genre) === normalize(genre))
-    .filter((b) => {
-      const text = normalize(`${b.title} ${b.author} ${b.genre}`);
-      return words.every((w) => text.includes(w));
-    })
-    .sort((a, b) => b.movedAt - a.movedAt);
+/** Con varios géneros elegidos: que el libro los tenga todos, o cualquiera de ellos. */
+export type GenreMatch = 'all' | 'any';
+
+export function matches(book: Book, query: string, genres: string[] = [], match: GenreMatch = 'all'): boolean {
+  const text = normalize(`${book.title} ${book.author} ${book.genre} ${book.publisher}`);
+  if (!normalize(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w))) return false;
+  if (genres.length === 0) return true;
+  const own = new Set(splitGenres(book.genre).map(normalize));
+  const has = (g: string) => own.has(normalize(g));
+  return match === 'all' ? genres.every(has) : genres.some(has);
+}
+
+export function filterBooks(books: Book[], status: Status, query = '', genres: string[] = [], match: GenreMatch = 'all'): Book[] {
+  return sortBooks(books.filter((b) => belongsTo(b, status) && matches(b, query, genres, match)), 'movement');
 }
 
 /** Géneros en uso, sin repetir por tildes o mayúsculas. */
 export function genresOf(books: Book[]): string[] {
   const seen = new Map<string, string>();
-  for (const b of books) {
-    const key = normalize(b.genre);
-    if (key && !seen.has(key)) seen.set(key, b.genre.trim());
+  for (const genre of books.flatMap((b) => splitGenres(b.genre))) {
+    const key = normalize(genre);
+    if (!seen.has(key)) seen.set(key, genre);
   }
-  return [...seen.values()].sort((a, b) => normalize(a).localeCompare(normalize(b)));
+  return [...seen.values()].sort(compareText);
+}
+
+// --- Orden ----------------------------------------------------------------------
+
+export type SortKey = 'movement' | 'recent' | 'oldest' | 'title' | 'author' | 'rating' | 'progress' | 'grouped';
+
+export const SORT_NAME: Record<SortKey, string> = {
+  movement: 'Último movimiento',
+  recent: 'Añadidos, recientes primero',
+  oldest: 'Añadidos, antiguos primero',
+  title: 'Título, A a Z',
+  author: 'Autor, A a Z',
+  rating: 'Mejor calificados',
+  progress: 'Más avanzados',
+  grouped: 'Título, sin repetir',
+};
+
+const compareText = (a: string, b: string) => {
+  const [x, y] = [normalize(a), normalize(b)];
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+const byTitle = (a: Book, b: Book) => compareText(a.title, b.title) || compareText(a.author, b.author) || a.createdAt - b.createdAt;
+
+const ORDER: Record<SortKey, (a: Book, b: Book) => number> = {
+  movement: (a, b) => b.movedAt - a.movedAt,
+  recent: (a, b) => b.createdAt - a.createdAt,
+  oldest: (a, b) => a.createdAt - b.createdAt,
+  title: byTitle,
+  author: (a, b) => compareText(a.author, b.author) || byTitle(a, b),
+  rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || byTitle(a, b),
+  progress: (a, b) => progressPercent(b.currentPage, b.totalPages) - progressPercent(a.currentPage, a.totalPages) || byTitle(a, b),
+  grouped: byTitle,
+};
+
+export const compareBooks = (key: SortKey) => ORDER[key];
+export const sortBooks = (books: Book[], key: SortKey): Book[] => [...books].sort(ORDER[key]);
+
+// --- Meta anual --------------------------------------------------------------------
+
+export const MAX_GOAL = 9999;
+
+/** Libros terminados en un año. Cuentan también los ajenos; los que no tienen fecha de término, no. */
+export function readInYear(books: Book[], year: number): number {
+  return books.filter((b) => b.status === 'leido' && b.finishedAt !== null && new Date(b.finishedAt).getFullYear() === year).length;
 }

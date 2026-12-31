@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../platform/alert';
 import { Button } from '../components/Button';
 import { Cover } from '../components/Cover';
+import { useOwnerLabel } from '../components/OwnerTag';
 import { PageUpdater } from '../components/PageUpdater';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Stars } from '../components/Stars';
-import { formatDateTime, formatNumber, SECTION_NAME, STATUSES } from '../domain/books';
+import { createBook, formatDateTime, formatNumber, SECTION_NAME, STATUSES } from '../domain/books';
 import type { Movement, Status } from '../domain/types';
 import type { RootStack } from '../navigation';
 import { useBook, useLibrary } from '../state/Library';
@@ -16,11 +17,15 @@ import { colors, column, fonts, radius, type } from '../theme';
 
 const movementLabel = (m: Movement) => (m.from === null ? `Añadido a ${SECTION_NAME[m.to]}` : `Movido a ${SECTION_NAME[m.to]}`);
 
+/** Para llamar a los hooks aunque el libro ya no exista. */
+const NO_BOOK = createBook({ title: '', author: '', genre: '', publisher: '', totalPages: 1 }, 'inventario', null, 0).book;
+
 export function DetailScreen({ route, navigation }: NativeStackScreenProps<RootStack, 'Detail'>) {
   const book = useBook(route.params.bookId);
   const { movements, move, remove } = useLibrary();
   const { bottom } = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
+  const owner = useOwnerLabel(book ?? NO_BOOK);
   // También se cierra si el libro se eliminó desde otro equipo.
   useEffect(() => {
     if (!book) navigation.goBack();
@@ -62,7 +67,8 @@ export function DetailScreen({ route, navigation }: NativeStackScreenProps<RootS
   };
 
   const facts: [string, string][] = [
-    ['Género', book.genre],
+    ['Pertenece a', owner === 'De ambos' ? 'Ambos' : owner === null ? '' : owner],
+    [book.genre.includes(',') ? 'Géneros' : 'Género', book.genre],
     ['Editorial', book.publisher],
     ['Páginas', formatNumber(book.totalPages)],
     ['Inicio de lectura', book.startedAt ? formatDateTime(book.startedAt) : ''],
@@ -127,7 +133,7 @@ export function DetailScreen({ route, navigation }: NativeStackScreenProps<RootS
           <Text style={styles.heading} accessibilityRole="header">Mover a otra sección</Text>
           <View style={styles.moves}>
             {STATUSES.filter((s) => s !== book.status).map((s) => (
-              <Button key={s} label={s === 'inventario' ? 'Mis libros, sin empezar' : SECTION_NAME[s]} kind="secondary" disabled={busy} onPress={() => moveTo(s)} style={styles.moveButton} />
+              <Button key={s} label={s === 'inventario' ? (book.ownership === 'ajeno' ? 'Mis libros, ahora es mío' : 'Mis libros, sin empezar') : SECTION_NAME[s]} kind="secondary" disabled={busy} onPress={() => moveTo(s)} style={styles.moveButton} />
             ))}
           </View>
         </View>

@@ -7,6 +7,8 @@ export type RootStack = {
   Detail: { bookId: string };
   Review: { bookId: string; justFinished?: boolean };
   Settings: undefined;
+  Goal: undefined;
+  Counts: { scope?: 'mine' | 'theirs' | 'both' } | undefined;
   Account: undefined;
 };
 

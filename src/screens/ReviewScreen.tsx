@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../platform/alert';
 import { Button } from '../components/Button';
 import { StarInput } from '../components/Stars';
-import { formatDateTime } from '../domain/books';
+import { Field } from '../components/Field';
+import { formatDateTime, parseDateTime, resolveDate } from '../domain/books';
 import type { RootStack } from '../navigation';
 import { useBook, useLibrary } from '../state/Library';
 import { colors, fonts, radius, type } from '../theme';
@@ -17,6 +18,8 @@ export function ReviewScreen({ route, navigation }: NativeStackScreenProps<RootS
   const insets = useSafeAreaInsets();
   const [rating, setRating] = useState<number | null>(book?.rating ?? null);
   const [review, setReview] = useState(book?.review ?? '');
+  const [ended, setEnded] = useState(book?.finishedAt ? formatDateTime(book.finishedAt) : '');
+  const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   // El libro pudo eliminarse desde otro equipo.
   useEffect(() => {
@@ -25,13 +28,20 @@ export function ReviewScreen({ route, navigation }: NativeStackScreenProps<RootS
   if (!book) return null;
 
   const finished = route.params.justFinished;
-  const changed = rating !== book.rating || review.trim() !== book.review;
+  const isRead = book.status === 'leido';
+  const endedBefore = book.finishedAt ? formatDateTime(book.finishedAt) : '';
+  const changed = rating !== book.rating || review.trim() !== book.review || (isRead && ended.trim() !== endedBefore);
 
   const save = async () => {
     if (busy) return;
+    const finishedAt = isRead ? resolveDate(ended, book.finishedAt) : book.finishedAt;
+    if (isRead && ended.trim() && parseDateTime(ended) === null) return setError('Usa el formato 28/12/2026 - 21:30.');
+    if (finishedAt !== null && book.startedAt !== null && isRead && finishedAt !== book.finishedAt && finishedAt < book.startedAt) {
+      return setError(`No puede ser anterior al inicio, ${formatDateTime(book.startedAt)}.`);
+    }
     setBusy(true);
     try {
-      await saveReview(book, rating, review);
+      await saveReview(book, rating, review, finishedAt);
       navigation.goBack();
     } catch {
       setBusy(false);
@@ -46,7 +56,6 @@ export function ReviewScreen({ route, navigation }: NativeStackScreenProps<RootS
           <View style={styles.head}>
             <Text style={[type.title, styles.center]} accessibilityRole="header">{finished ? '¡Terminaste el libro!' : 'Calificación y reseña'}</Text>
             <Text style={[type.body, styles.center]}>{book.title}</Text>
-            {finished && book.finishedAt && <Text style={[type.stamp, styles.center]}>Término: {formatDateTime(book.finishedAt)}</Text>}
           </View>
           <StarInput value={rating} onChange={setRating} />
           <View style={styles.field}>
@@ -63,6 +72,13 @@ export function ReviewScreen({ route, navigation }: NativeStackScreenProps<RootS
               style={styles.input}
             />
           </View>
+          {isRead && (
+            <Field
+              label="Término de lectura" value={ended} onChangeText={(t) => { setEnded(t); setError(undefined); }} error={error}
+              placeholder="28/12/2026 - 21:30" keyboardType="numbers-and-punctuation" maxLength={18}
+              help="Cámbiala si lo leíste antes. Si no la recuerdas, bórrala y no contará para la meta del año."
+            />
+          )}
           <View style={styles.actions}>
             <Button label={finished ? 'Más tarde' : 'Cancelar'} kind="secondary" onPress={() => navigation.goBack()} style={styles.action} />
             <Button label="Guardar" onPress={save} disabled={busy || !changed} style={styles.action} />

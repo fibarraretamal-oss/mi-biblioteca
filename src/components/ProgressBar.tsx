@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { formatPercent, progressPercent } from '../domain/books';
+import { formatPercent, pageText, progressPercent } from '../domain/books';
 import { colors, fonts, type } from '../theme';
 
 export function ProgressBar({ page, total }: { page: number; total: number }) {
@@ -8,7 +8,7 @@ export function ProgressBar({ page, total }: { page: number; total: number }) {
     <View>
       <View style={styles.row}>
         <Text style={styles.percent}>{formatPercent(page, total)}</Text>
-        <Text style={type.small}>Página {page} de {total}</Text>
+        <Text style={type.small}>{pageText(page, total)}</Text>
       </View>
       <View
         style={styles.track}

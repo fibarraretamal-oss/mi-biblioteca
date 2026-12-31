@@ -8,12 +8,13 @@ import { useLibrary } from '../state/Library';
 import { colors, radius, type } from '../theme';
 import { Button } from './Button';
 import { Cover } from './Cover';
+import { OwnerTag, useOwnerLabel } from './OwnerTag';
 import { PageUpdater } from './PageUpdater';
 import { StateTag } from './StateTag';
 import { Stars } from './Stars';
 
 /** Espacios fijos para que la fecha y la hora no se separen en dos líneas. */
-const stamp = (ms: number) => formatDateTime(ms).replace(/ /g, '\u00a0');
+const stamp = (ms: number) => formatDateTime(ms).replace(' - ', '\u00a0-\u2060\u00a0');
 
 function CardDates({ book }: { book: Book }) {
   if (book.status === 'leyendo') {
@@ -33,6 +34,7 @@ function CardDates({ book }: { book: Book }) {
 export const BookCard = memo(function BookCard({ book, inventory }: { book: Book; inventory: boolean }) {
   const navigation = useNavigation();
   const { move } = useLibrary();
+  const owner = useOwnerLabel(book);
   const [busy, setBusy] = useState(false);
 
   const moveTo = async (to: Status) => {
@@ -63,7 +65,12 @@ export const BookCard = memo(function BookCard({ book, inventory }: { book: Book
           <Text style={type.cardTitle} numberOfLines={3}>{book.title}</Text>
           <Text style={type.body} numberOfLines={2}>{book.author}</Text>
           <Text style={type.small}>{[book.genre, `${formatNumber(book.totalPages)} páginas`].filter(Boolean).join(' · ')}</Text>
-          {inventory && <StateTag book={book} />}
+          {(inventory || owner) && (
+            <View style={styles.tags}>
+              {inventory && <StateTag book={book} />}
+              {owner && <OwnerTag label={owner} />}
+            </View>
+          )}
           {book.status === 'leido' && book.rating !== null && <Stars value={book.rating} />}
           <CardDates book={book} />
         </View>
@@ -108,6 +115,7 @@ const styles = StyleSheet.create({
   },
   top: { flexDirection: 'row', gap: 14 },
   info: { flex: 1, gap: 3 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   action: { flexGrow: 1 },
 });

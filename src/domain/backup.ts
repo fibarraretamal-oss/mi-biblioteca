@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { Zippable } from 'fflate';
-import { isValidRating, STATUSES } from './books.ts';
-import type { Book, Movement, Status } from './types.ts';
+import { isValidRating, MAX_GOAL, STATUSES } from './books.ts';
+import type { Book, Goal, Movement, Status } from './types.ts';
 
 const APP = 'mi-biblioteca';
 const VERSION = 1;
@@ -12,14 +12,15 @@ export interface Backup {
   exportedAt: number;
   books: Book[];
   movements: Movement[];
+  goals: Goal[];
   /** nombre de archivo -> contenido JPEG */
   covers: Map<string, Uint8Array>;
 }
 
 export function packBackup(backup: Backup): Uint8Array {
-  const { books, movements, exportedAt } = backup;
+  const { books, movements, goals, exportedAt } = backup;
   const files: Zippable = {
-    [DATA_FILE]: strToU8(JSON.stringify({ app: APP, version: VERSION, exportedAt, books, movements }, null, 2)),
+    [DATA_FILE]: strToU8(JSON.stringify({ app: APP, version: VERSION, exportedAt, books, movements, goals }, null, 2)),
   };
   // Los JPEG ya vienen comprimidos: se guardan sin recomprimir para que sea rápido.
   for (const [name, bytes] of backup.covers) files[COVERS_DIR + name] = [bytes, { level: 0 }];
@@ -47,6 +48,9 @@ function readBook(raw: unknown): Book | null {
     author: text(raw.author),
     genre: text(raw.genre),
     publisher: text(raw.publisher),
+    // Los respaldos anteriores no traen estos dos datos.
+    ownership: raw.ownership === 'compartido' || (raw.ownership === 'ajeno' && raw.status !== 'inventario') ? raw.ownership : 'propio',
+    sourceId: safeId(raw.sourceId) ? raw.sourceId : null,
     totalPages: total,
     currentPage: raw.status === 'leido' ? total : Math.min(Math.max(page, 0), total),
     status: raw.status,
@@ -65,6 +69,13 @@ function readMovement(raw: unknown, bookIds: Set<string>): Movement | null {
   if (!isObject(raw) || !safeId(raw.id) || !safeId(raw.bookId) || !bookIds.has(raw.bookId)) return null;
   if (!isStatus(raw.to) || !isDate(raw.at)) return null;
   return { id: raw.id, bookId: raw.bookId, from: isStatus(raw.from) ? raw.from : null, to: raw.to, at: raw.at };
+}
+
+function readGoal(raw: unknown): Goal[] {
+  if (!isObject(raw)) return [];
+  const { year, target } = raw;
+  const valid = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+  return valid(year, 2000, 2200) && valid(target, 1, MAX_GOAL) ? [{ year, target }] : [];
 }
 
 /** Lee y valida un respaldo. Lanza un error con mensaje para el usuario si no sirve. */
@@ -108,6 +119,7 @@ export function unpackBackup(zip: Uint8Array): Backup {
     exportedAt: isDate(data.exportedAt) ? data.exportedAt : 0,
     books: [...byId.values()],
     movements: [...movements.values()],
+    goals: (Array.isArray(data.goals) ? data.goals : []).flatMap(readGoal),
     covers,
   };
 }

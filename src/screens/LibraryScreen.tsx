@@ -1,15 +1,21 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
 import { useMemo, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookCard } from '../components/BookCard';
 import { IconButton } from '../components/Button';
-import { Chip } from '../components/Chip';
-import { belongsTo, filterBooks, formatNumber, genresOf, normalize, SECTION_NAME, summarize } from '../domain/books';
-import type { Status } from '../domain/types';
+import { GoalCard } from '../components/GoalCard';
+import { ListTools, useListState } from '../components/ListTools';
+import { WorkCard } from '../components/WorkCard';
+import { belongsTo, formatNumber, matches, SECTION_NAME, sortBooks, summarize } from '../domain/books';
+import type { SortKey } from '../domain/books';
+import { bookOf, copiesOf } from '../domain/joint';
+import type { Copy } from '../domain/joint';
+import type { Book, Status } from '../domain/types';
+import { groupWorks } from '../domain/works';
 import { useLibrary } from '../state/Library';
-import { colors, fonts, radius, TOUCH, type, WIDE } from '../theme';
+import { colors, fonts, radius, type, WIDE } from '../theme';
 
 const EMPTY: Record<Status, string> = {
   inventario: 'Agrega aquí los libros que ya tienes. Desde cada uno podrás empezar a leer.',
@@ -18,22 +24,35 @@ const EMPTY: Record<Status, string> = {
   leido: 'Cuando llegues a la última página de un libro, pasará solo a esta sección.',
 };
 
+const SORTS: Record<Status, SortKey[]> = {
+  inventario: ['movement', 'recent', 'oldest', 'title', 'author', 'rating', 'grouped'],
+  deseado: ['movement', 'recent', 'oldest', 'title', 'author', 'grouped'],
+  leyendo: ['movement', 'recent', 'oldest', 'title', 'author', 'progress'],
+  leido: ['movement', 'recent', 'oldest', 'title', 'author', 'rating', 'grouped'],
+};
+
+interface Row {
+  id: string;
+  book: Book;
+  /** Solo al ordenar sin repetir. */
+  copies?: Copy[];
+}
+
 export function LibraryScreen({ status }: { status: Status }) {
-  const { books } = useLibrary();
+  const { books, goals } = useLibrary();
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const columns = width >= 1360 ? 3 : width >= WIDE ? 2 : 1;
   const { top } = useSafeAreaInsets();
-  const [query, setQuery] = useState('');
-  const [genre, setGenre] = useState<string | null>(null);
-
   const inSection = useMemo(() => books.filter((b) => belongsTo(b, status)), [books, status]);
-  const genres = useMemo(() => genresOf(inSection), [inSection]);
-  // Si el último libro del género elegido salió de la sección, el filtro deja de aplicarse.
-  const activeGenre = genre !== null && genres.some((g) => normalize(g) === normalize(genre)) ? genre : null;
-  const shown = useMemo(() => filterBooks(books, status, query, activeGenre), [books, status, query, activeGenre]);
+  const list = useListState(status, inSection, SORTS[status]);
+  const { query, genres, match, sort, filtering } = list;
+  const shown = useMemo<Row[]>(() => {
+    const found = sortBooks(inSection.filter((b) => matches(b, query, genres, match)), sort);
+    if (sort !== 'grouped') return found.map((book) => ({ id: book.id, book }));
+    return groupWorks(copiesOf(found, 'mine'), bookOf).map((copies) => ({ id: copies[0].id, book: bookOf(copies[0]), copies }));
+  }, [inSection, query, genres, match, sort]);
   const summary = useMemo(() => summarize(books), [books]);
-  const filtering = query.trim() !== '' || activeGenre !== null;
 
   const header = (
     <View style={styles.header}>
@@ -48,28 +67,14 @@ export function LibraryScreen({ status }: { status: Status }) {
         <View style={styles.rule} />
         <Stat value={summary.pages} label="páginas leídas" />
       </View>
-      {inSection.length > 0 && (
-        <View style={styles.search}>
-          <Ionicons name="search" size={20} color={colors.blue} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Buscar título, autor o género"
-            placeholderTextColor={colors.textSoft}
-            accessibilityLabel="Buscar por título, autor o género"
-            returnKeyType="search"
-            autoCorrect={false}
-            style={styles.searchInput}
-          />
-          {query !== '' && <IconButton icon="close-circle" label="Borrar búsqueda" color={colors.textSoft} onPress={() => setQuery('')} />}
-        </View>
+      {status === 'inventario' && inSection.length > 0 && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Conteo por autor y editorial" onPress={() => navigation.navigate('Counts')} style={({ pressed }) => [styles.link, pressed && { opacity: 0.6 }]}>
+          <Ionicons name="stats-chart-outline" size={18} color={colors.blue} />
+          <Text style={styles.linkLabel}>Conteo por autor y editorial</Text>
+        </Pressable>
       )}
-      {genres.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.genres} style={styles.genreScroll}>
-          <Chip label="Todos" selected={activeGenre === null} onPress={() => setGenre(null)} />
-          {genres.map((g) => <Chip key={g} label={g} selected={g === activeGenre} onPress={() => setGenre(g === activeGenre ? null : g)} />)}
-        </ScrollView>
-      )}
+      {status === 'leido' && <GoalCard books={books} goals={goals} />}
+      {inSection.length > 0 && <ListTools state={list} />}
     </View>
   );
 
@@ -81,8 +86,12 @@ export function LibraryScreen({ status }: { status: Status }) {
         numColumns={columns}
         columnWrapperStyle={columns > 1 ? styles.cardRow : undefined}
         data={shown}
-        keyExtractor={(b) => b.id}
-        renderItem={({ item }) => <View style={{ width: `${100 / columns}%` }}><BookCard book={item} inventory={status === 'inventario'} /></View>}
+        keyExtractor={(row) => row.id}
+        renderItem={({ item }) => <View style={{ width: `${100 / columns}%` }}>
+          {item.copies && item.copies.length > 1
+            ? <View style={styles.work}><WorkCard copies={item.copies} names={null} /></View>
+            : <BookCard book={item.book} inventory={status === 'inventario'} />}
+        </View>}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <View style={styles.empty}>
@@ -129,13 +138,9 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
   statValue: { fontFamily: fonts.title, fontSize: 22, lineHeight: 30, color: colors.text },
   statLabel: { textAlign: 'center' },
-  search: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14, minHeight: TOUCH + 4, backgroundColor: colors.surface,
-    borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.control,
-  },
-  searchInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: 10 },
-  genreScroll: { marginHorizontal: -16 },
-  genres: { gap: 8, paddingHorizontal: 16 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', minHeight: 36 },
+  linkLabel: { color: colors.blue, fontSize: 15, fontWeight: '600' },
+  work: { marginHorizontal: 16, marginBottom: 12 },
   cardRow: { alignItems: 'flex-start' },
   empty: { paddingHorizontal: 32, paddingTop: 32, alignItems: 'center', gap: 8 },
   emptyText: { textAlign: 'center', color: colors.textSoft },
